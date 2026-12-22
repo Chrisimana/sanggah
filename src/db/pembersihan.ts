@@ -8,6 +8,7 @@ import { schema } from "./klien";
  * - Kasus pengunjung yang lewat kedaluwarsa_pada: foto di bucket lalu barisnya (turunannya ikut terhapus lewat cascade).
  * - Sesi yang tidak aktif lebih dari 30 hari (beserta keputusan dan log miliknya).
  * - Berkas sementara (tmp/) yang lebih tua dari 1 jam.
+ * - Berkas foto yang sudah dihapus seller tetapi gagal dihapus dari bucket (baris "Dihapus seller" yang masih punya kunci).
  * Kasus contoh tidak pernah disentuh.
  */
 export interface HasilPembersihan {
@@ -15,6 +16,7 @@ export interface HasilPembersihan {
   objekFoto: number;
   sesi: number;
   objekSementara: number;
+  objekDihapusSeller: number;
 }
 
 const BATCH_KASUS = 50;
@@ -34,7 +36,7 @@ async function hapusKunci(s3: S3Client, bucket: string, kunci: string[]) {
 
 export async function bersihkanKedaluwarsa(deps: { db: Db; s3: S3Client; bucket: string }): Promise<HasilPembersihan> {
   const { db, s3, bucket } = deps;
-  const hasil: HasilPembersihan = { kasus: 0, objekFoto: 0, sesi: 0, objekSementara: 0 };
+  const hasil: HasilPembersihan = { kasus: 0, objekFoto: 0, sesi: 0, objekSementara: 0, objekDihapusSeller: 0 };
 
   for (;;) {
     const kasusLewat = await db
@@ -87,6 +89,19 @@ export async function bersihkanKedaluwarsa(deps: { db: Db; s3: S3Client; bucket:
         lt(schema.bukti.dibuatPada, sql`now() - interval '1 hour'`),
       ),
     );
+
+  // Foto yang dihapus seller tetapi berkasnya belum terhapus dari bucket.
+  const sisaHapus = await db
+    .select({ id: schema.bukti.id, kunci: schema.bukti.kunciObjek })
+    .from(schema.bukti)
+    .where(and(eq(schema.bukti.status, "ditolak"), eq(schema.bukti.alasanTolak, "Dihapus seller"), isNotNull(schema.bukti.kunciObjek)));
+  if (sisaHapus.length) {
+    hasil.objekDihapusSeller += await hapusKunci(s3, bucket, sisaHapus.map((b) => b.kunci!));
+    await db
+      .update(schema.bukti)
+      .set({ kunciObjek: null })
+      .where(inArray(schema.bukti.id, sisaHapus.map((b) => b.id)));
+  }
 
   return hasil;
 }

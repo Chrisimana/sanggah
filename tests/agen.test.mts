@@ -1,5 +1,5 @@
 /**
- * Uji tiruan agen tahap 3. Tidak memanggil Google, database, atau storage.
+ * Uji tiruan agen (Koordinator). Tidak memanggil Google, database, atau storage.
  *   npm test
  */
 import assert from "node:assert/strict";
@@ -19,6 +19,7 @@ import {
   type PortAgen,
 } from "../src/lib/agen/koordinator";
 import { validasiHasilFoto, type FotoMasukan, type PerbandinganFoto } from "../src/lib/agen/periksa-foto";
+import { alasanTanpaPerbandingan, gabungFotoBaca, perbandinganWajib } from "../src/lib/foto-dibaca";
 
 // ---------- Bahan ----------
 
@@ -74,6 +75,7 @@ function dataKasus(ubah: Partial<DataKasusAgen> = {}): DataKasusAgen {
     paketReturDiterima: null,
     alasanPembeli: "Barang tidak sesuai",
     tuntutan: "Pengembalian dana",
+    klaimSeller: null,
     chat: [{ dari: "pembeli", isi: "Barangnya rusak." }],
     bukti: [
       { nomor: 1, jenis: "packing", judul: "Foto packing", bisaDibaca: true },
@@ -169,15 +171,15 @@ function portTiruan(klien: KlienModel, o: { kuotaHabis?: Set<string>; cadangan?:
   const panggilan: CatatanPanggilan[] = [];
   const pesan: string[] = [];
   const langkah: { id: string; alat: string; status: string; hasil?: string }[] = [];
-  const rencana: { revisi: boolean }[] = [];
+  const rencana: { revisi: boolean; alat: string[] }[] = [];
   const jatahDipakai: string[] = [];
   const cfg = { ...konfigurasiDariEnv({ GEMINI_MODEL_AGEN: "agen-tiruan", GEMINI_MODEL_FOTO: "foto-tiruan", GEMINI_MODEL_FOTO_CADANGAN: o.cadangan }), maksPanggilan: o.maks ?? 6 };
   const port: PortAgen = {
     klien,
     konfigurasi: cfg,
     catat: {
-      async rencana(_l, revisi) {
-        rencana.push({ revisi: !!revisi });
+      async rencana(l, revisi) {
+        rencana.push({ revisi: !!revisi, alat: l.map((x) => x.alat) });
       },
       async mulai(alat) {
         const id = `L${langkah.length + 1}`;
@@ -311,6 +313,12 @@ describe("koordinator dengan klien tiruan", () => {
     assert.ok(h.alasan.startsWith("Arah temuan mendukung banding"));
     assert.deepEqual(h.syarat.find((s) => s.idSyarat === "jumlah-barang")?.bukti, [2]);
     assert.ok(t.langkah.every((l) => l.status === "selesai"), JSON.stringify(t.langkah));
+    // E4: rencana dilengkapi kode dengan langkah Pembela dan Penguji.
+    assert.deepEqual(t.rencana[0].alat, ["ambil_pesanan", "cari_kebijakan", "periksa_foto", "nilai_syarat", "susun_argumen", "uji_argumen"]);
+    // E2: bukti yang kurang memakai nama syarat, bukan kode. Status Kurang tidak ditulis lagi.
+    assert.deepEqual(h.buktiKurang, ["Foto kemasan saat diterima", "Foto resi paket retur"]);
+    // E7: status syarat di alasan disusun kode dan sama dengan tabel.
+    assert.ok(h.alasan.endsWith("Status syarat: Foto kemasan saat diterima: Kurang; Foto jumlah barang: Terpenuhi (B2); Foto resi paket retur: Kurang."), h.alasan);
     // Model foto memakai thinking HIGH; koordinator tidak memakai temperature.
     const foto = permintaan.find(fotoKah)!;
     assert.equal(foto.config.thinkingConfig?.thinkingLevel, "HIGH");
@@ -455,6 +463,70 @@ describe("koordinator dengan klien tiruan", () => {
   });
 });
 
+describe("koordinator: aturan foto packing (E1) dan kalimat status (E7)", () => {
+  it("foto packing dibuang dari syarat paket retur; syarat tanpa bukti lain menjadi Kurang, tanpa memakai ulangan", async () => {
+    const pakaiPacking = {
+      syarat: [
+        { id_syarat: "kemasan-diterima", status: "terpenuhi", catatan: "Kemasan terlihat.", bukti: ["B1"] },
+        { id_syarat: "jumlah-barang", status: "terpenuhi", catatan: "Satu botol.", bukti: ["B1", "B2"] },
+        { id_syarat: "resi-retur", status: "tidak_jelas", catatan: "Resi di foto packing.", bukti: ["B1"] },
+      ],
+      penjelasan: "Badan botol terlihat, tutup tidak terlihat di foto retur.",
+    };
+    const t = portTiruan(klienStandar({ nilai: [pakaiPacking] }).klien);
+    const h = await jalankanKoordinator(dataKasus(), t.port);
+    const s = Object.fromEntries(h.syarat.map((x) => [x.idSyarat, x]));
+    assert.equal(s["kemasan-diterima"].status, "Kurang");
+    assert.deepEqual(s["kemasan-diterima"].bukti, []);
+    assert.equal(s["jumlah-barang"].status, "Terpenuhi");
+    assert.deepEqual(s["jumlah-barang"].bukti, [2]);
+    assert.equal(s["resi-retur"].status, "Kurang");
+    assert.ok(s["kemasan-diterima"].catatan.includes("Foto packing hanya pembanding"));
+    assert.equal(h.kekuatan, "Perlu bukti");
+    assert.equal(h.jumlahPanggilan, 4);
+    assert.ok(t.panggilan.every((c) => !c.ulangan));
+  });
+  it("kata 'sebagian' atau 'terpenuhi' di penjelasan tidak ditolak; status di alasan tetap dari tabel", async () => {
+    const nilai = { ...NILAI_PERLU, penjelasan: "Foto retur sebagian terpenuhi menurut model." };
+    const t = portTiruan(klienStandar({ nilai: [nilai] }).klien);
+    const h = await jalankanKoordinator(dataKasus(), t.port);
+    assert.equal(h.jumlahPanggilan, 4);
+    assert.ok(h.alasan.includes("Foto jumlah barang: Terpenuhi (B2)"));
+  });
+  it("syarat non-paket-retur (jumlah atau dana salah) boleh memakai foto packing", async () => {
+    const nilai = {
+      syarat: [
+        { id_syarat: "bukti-ketidaksesuaian", status: "terpenuhi", catatan: "Packing berisi dua botol.", bukti: ["B1"] },
+        { id_syarat: "penjelasan", status: "kurang", catatan: "Belum ada penjelasan.", bukti: [] },
+      ],
+      penjelasan: "Foto packing menunjukkan dua botol.",
+    };
+    const p = {
+      foto: [{ bukti: "B1", kualitas: "jelas", terlihat: "dua botol", tidak_pasti: "-" }],
+      bagian_awal: [],
+      pencarian: [],
+      jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "-", jumlah_dapat_dihitung: true, jumlah_awal: 2, jumlah_retur: 0, keterangan: "-" }],
+      kondisi: [],
+      foto_tambahan: [],
+    };
+    const { klien } = klienStandar({ foto: [p], nilai: [nilai] });
+    const data = dataKasus({ kategori: "jumlah-dana-salah", jumlah: 2, bukti: [{ nomor: 1, jenis: "packing", judul: "Foto packing", bisaDibaca: true }] });
+    const t = portTiruan(klien);
+    t.port.ambilFoto = async () => [{ nomor: 1, jenis: "packing", tipeKonten: "image/jpeg", data: "AAAA" }];
+    const kl = klien.kirim.bind(klien);
+    klien.kirim = (q, sinyal) => {
+      const boleh = bolehDari(q);
+      if (boleh.includes("periksa_foto") && !boleh.includes("ambil_pesanan")) {
+        return Promise.resolve(jawabFungsi(q.model, [{ name: "periksa_foto", args: { bukti: ["B1"], fokus: ["jumlah"] } }]));
+      }
+      return kl(q, sinyal);
+    };
+    const h = await jalankanKoordinator(data, t.port);
+    assert.deepEqual(h.syarat.find((x) => x.idSyarat === "bukti-ketidaksesuaian")?.bukti, [1]);
+    assert.equal(h.syarat.find((x) => x.idSyarat === "bukti-ketidaksesuaian")?.status, "Terpenuhi");
+  });
+});
+
 describe("klien Gemini (fetch tiruan, tanpa jaringan)", () => {
   const permintaan: PermintaanModel = { model: "m", contents: [{ role: "user", parts: [{ text: "x" }] }], config: {} };
   it("batas waktu tetap berlaku walau fetch mengabaikan sinyal pembatalan", async () => {
@@ -499,3 +571,164 @@ describe("waktu reset kuota", () => {
     assert.equal(r.toISOString(), "2026-12-22T08:00:00.000Z");
   });
 });
+
+// ---------- Perbaikan bug: foto yang dibaca ditentukan kode ----------
+
+/** Model yang hanya meminta sebagian foto (atau tidak menyebut foto sama sekali) saat periksa_foto. */
+function mintaFoto(args: Record<string, unknown>): Giliran {
+  return (p) => {
+    const boleh = bolehDari(p);
+    if (boleh.includes("periksa_foto") && !boleh.includes("ambil_pesanan")) return jawabFungsi(p.model, [{ name: "periksa_foto", args }]);
+    return undefined as unknown as JawabanModel;
+  };
+}
+
+function labelFotoTerkirim(permintaan: PermintaanModel[]): string[] {
+  return permintaan
+    .filter(fotoKah)
+    .flatMap((p) => p.contents[0].parts ?? [])
+    .map((x) => x.text ?? "")
+    .filter((t) => /^B\d+, /.test(t));
+}
+
+describe("bug: semua foto sah selalu dibaca, termasuk packing", () => {
+  it("model hanya meminta B2: kode tetap membaca B1 dan B2, perbandingan ada, arah mendukung", async () => {
+    const { klien, permintaan } = klienStandar({ ubahAgen: mintaFoto({ bukti: ["B2"], fokus: ["tutup botol"] }) });
+    const t = portTiruan(klien);
+    const diambil: number[][] = [];
+    const asli = t.port.ambilFoto;
+    t.port.ambilFoto = (n) => (diambil.push([...n]), asli(n));
+    const h = await jalankanKoordinator(dataKasus(), t.port);
+    assert.deepEqual(diambil, [[1, 2]]);
+    const label = labelFotoTerkirim(permintaan);
+    assert.ok(label.some((x) => x.startsWith("B1, foto packing")), "B1 ikut dikirim ke pembaca foto");
+    assert.ok(label.some((x) => x.startsWith("B2, foto barang retur")));
+    assert.deepEqual(h.pengamatan.foto.map((f) => f.bukti), ["B1", "B2"]);
+    assert.ok(h.perbandingan.length > 0);
+    assert.equal(h.arah, "mendukung");
+    const langkahFoto = t.langkah.find((l) => l.alat === "periksa_foto")!;
+    assert.match(langkahFoto.hasil!, /2 dari 2 foto dibaca/);
+    assert.match(langkahFoto.hasil!, /B1 ditambahkan sistem karena semua foto sah wajib dibaca/);
+  });
+
+  it("model tidak meminta foto sama sekali (tanpa bukti atau bukti kosong): kode membaca B1 dan B2", async () => {
+    for (const args of [{ fokus: ["kelengkapan"] }, { bukti: [], fokus: ["kelengkapan"] }]) {
+      const { klien, permintaan } = klienStandar({ ubahAgen: mintaFoto(args) });
+      const t = portTiruan(klien);
+      const h = await jalankanKoordinator(dataKasus(), t.port);
+      assert.equal(labelFotoTerkirim(permintaan).length, 2);
+      assert.deepEqual(h.pengamatan.foto.map((f) => f.bukti), ["B1", "B2"]);
+      assert.equal(h.arah, "mendukung");
+      assert.match(t.langkah.find((l) => l.alat === "periksa_foto")!.hasil!, /B1, B2 ditambahkan sistem/);
+    }
+  });
+
+  it("nomor B yang tidak ada tetap ditolak", async () => {
+    let ditolak = "";
+    const { klien } = klienStandar({
+      ubahAgen: (p, ke) => {
+        const boleh = bolehDari(p);
+        if (boleh.includes("periksa_foto") && !boleh.includes("ambil_pesanan") && !ditolak) {
+          const balas = p.contents.at(-1)?.parts?.find((x) => x.functionResponse)?.functionResponse?.response as { galat?: string } | undefined;
+          if (balas?.galat) ditolak = balas.galat;
+          if (ke < 4) return jawabFungsi(p.model, [{ name: "periksa_foto", args: { bukti: ["B9"], fokus: ["x"] } }]);
+        }
+        return undefined as unknown as JawabanModel;
+      },
+    });
+    await jalankanKoordinator(dataKasus(), portTiruan(klien).port);
+    assert.match(ditolak, /Nomor bukti tidak sah: B9/);
+  });
+
+  it("foto sah yang tidak terambil: pemeriksaan gagal foto_tidak_lengkap, pembaca foto tidak dipanggil", async () => {
+    const { klien, permintaan } = klienStandar();
+    const t = portTiruan(klien);
+    t.port.ambilFoto = async () => [{ nomor: 2, jenis: "barang_retur", tipeKonten: "image/jpeg", data: "AAAA" }];
+    await assert.rejects(jalankanKoordinator(dataKasus(), t.port), (e: unknown) => e instanceof GalatAgen && e.kode === "foto_tidak_lengkap");
+    assert.equal(permintaan.filter(fotoKah).length, 0);
+    const l = t.langkah.find((x) => x.alat === "periksa_foto")!;
+    assert.equal(l.status, "gagal");
+    assert.match(l.hasil!, /B1 tidak ikut dibaca/);
+  });
+
+  it("packing dan retur terbaca tetapi perbandingan kosong: dicoba ulang sekali dengan jatah ulangan", async () => {
+    const kosong = { ...pengamatan(), bagian_awal: [], pencarian: [], jumlah: [], kondisi: [] };
+    const { klien, permintaan } = klienStandar({ foto: [kosong, pengamatan()] });
+    const t = portTiruan(klien);
+    const h = await jalankanKoordinator(dataKasus(), t.port);
+    assert.equal(permintaan.filter(fotoKah).length, 2);
+    assert.equal(t.panggilan.filter((c) => c.ulangan).length, 1);
+    assert.ok(h.perbandingan.length > 0);
+    assert.equal(h.arah, "mendukung");
+  });
+
+  it("perbandingan tetap kosong setelah dicoba ulang: hasil dipakai dan alasannya ditulis di langkah", async () => {
+    const kosong = { ...pengamatan(), bagian_awal: [], pencarian: [], jumlah: [], kondisi: [] };
+    const { klien, permintaan } = klienStandar({ foto: [kosong] });
+    const t = portTiruan(klien);
+    const h = await jalankanKoordinator(dataKasus(), t.port);
+    assert.equal(permintaan.filter(fotoKah).length, 2);
+    assert.equal(h.perbandingan.length, 0);
+    assert.match(t.langkah.find((l) => l.alat === "periksa_foto")!.hasil!, /0 perbandingan\. Pembaca foto tidak menemukan bagian barang yang bisa dibandingkan antara foto awal \(B1\) dan foto retur \(B2\)/);
+  });
+
+  it("foto retur tidak terbaca: perbandingan tidak wajib, tidak ada percobaan ulang, alasan menyebut tidak terbaca", async () => {
+    const kosong = { ...pengamatan({ kualitasB2: "tidak_terbaca" }), bagian_awal: [], pencarian: [], jumlah: [], kondisi: [] };
+    const { klien, permintaan } = klienStandar({ foto: [kosong] });
+    const t = portTiruan(klien);
+    await jalankanKoordinator(dataKasus(), t.port);
+    assert.equal(permintaan.filter(fotoKah).length, 1);
+    assert.match(t.langkah.find((l) => l.alat === "periksa_foto")!.hasil!, /Foto retur B2 tidak terbaca\./);
+  });
+
+  it("instruksi Koordinator: semua foto dibaca, larangan packing hanya saat menilai syarat", () => {
+    assert.match(INSTRUKSI_KOORDINATOR, /Sistem selalu membaca SEMUA foto bukti, termasuk foto packing/);
+    assert.match(INSTRUKSI_KOORDINATOR, /Larangannya hanya saat menilai syarat/);
+    assert.doesNotMatch(INSTRUKSI_KOORDINATOR, /periksa_foto untuk foto bukti yang bisa dibaca/);
+  });
+});
+
+describe("belum dibaca berbeda dari tidak terbaca", () => {
+  const foto = (k1: "jelas" | "tidak_terbaca" | null, k2: "jelas" | "tidak_terbaca" | null) =>
+    gabungFotoBaca(
+      [
+        { nomor: 1, jenis: "packing" },
+        { nomor: 2, jenis: "barang_retur" },
+      ],
+      [
+        ...(k1 ? [{ nomor: 1, kualitas: k1 }] : []),
+        ...(k2 ? [{ nomor: 2, kualitas: k2 }] : []),
+      ],
+    );
+  it("alasan perbandingan kosong", () => {
+    assert.equal(alasanTanpaPerbandingan(foto(null, "jelas")), "Foto awal B1 belum dibaca pada pemeriksaan ini.");
+    assert.equal(alasanTanpaPerbandingan(foto("tidak_terbaca", "jelas")), "Foto awal B1 tidak terbaca.");
+    assert.match(alasanTanpaPerbandingan(foto("jelas", "jelas")), /tidak menemukan bagian barang/);
+    assert.match(alasanTanpaPerbandingan(gabungFotoBaca([{ nomor: 1, jenis: "barang_retur" }], [{ nomor: 1, kualitas: "jelas" }])), /Belum ada foto awal/);
+  });
+  it("perbandingan wajib hanya jika foto awal dan foto retur sama-sama terbaca", () => {
+    assert.equal(perbandinganWajib(foto("jelas", "jelas")), true);
+    assert.equal(perbandinganWajib(foto(null, "jelas")), false);
+    assert.equal(perbandinganWajib(foto("jelas", "tidak_terbaca")), false);
+  });
+});
+
+describe("syarat Kurang tidak menyebut nomor bukti", () => {
+  it("bukti pada syarat Kurang dibuang; alasan dan daftar bukti kurang memakai nama saja", async () => {
+    const nilai = {
+      ...NILAI_PERLU,
+      syarat: [
+        { id_syarat: "kemasan-diterima", status: "kurang", catatan: "Belum ada.", bukti: ["B2"] },
+        { id_syarat: "jumlah-barang", status: "tidak_jelas", catatan: "Belum pasti.", bukti: ["B2"] },
+        { id_syarat: "resi-retur", status: "kurang", catatan: "Belum ada.", bukti: [] },
+      ],
+    };
+    const h = await jalankanKoordinator(dataKasus(), portTiruan(klienStandar({ nilai: [nilai] }).klien).port);
+    assert.deepEqual(h.syarat.find((s) => s.idSyarat === "kemasan-diterima")!.bukti, []);
+    assert.deepEqual(h.syarat.find((s) => s.idSyarat === "jumlah-barang")!.bukti, [2]);
+    assert.match(h.alasan, /Foto kemasan saat diterima: Kurang;/);
+    assert.match(h.alasan, /Foto jumlah barang: Tidak jelas \(B2\)/);
+    assert.deepEqual(h.buktiKurang, ["Foto kemasan saat diterima", "Foto jumlah barang (Tidak jelas)", "Foto resi paket retur"]);
+  });
+});
+

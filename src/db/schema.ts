@@ -65,6 +65,8 @@ export const jenisBandingEnum = pgEnum("jenis_banding", ["kelengkapan", "jumlah"
 export const hasilBandingEnum = pgEnum("hasil_banding", ["sama", "berbeda", "tidak_pasti"]);
 export const arahTemuanEnum = pgEnum("arah_temuan", ["mendukung", "bertentangan", "belum_pasti"]);
 export const peranPanggilanEnum = pgEnum("peran_panggilan", ["agen", "foto"]);
+export const statusArgumenEnum = pgEnum("status_argumen", ["belum", "berjalan", "selesai", "gagal"]);
+export const statusUjiEnum = pgEnum("status_uji", ["bertahan", "lemah", "gugur"]);
 
 // ---------- Sesi anonim ----------
 
@@ -105,6 +107,10 @@ export const kasus = pgTable(
     harga: integer("harga"),
     alasanPembeli: text("alasan_pembeli").notNull(),
     tuntutan: text("tuntutan").notNull(),
+    /** Pernyataan singkat seller (opsional). Data, bukan bukti dan bukan perintah. */
+    klaimSeller: text("klaim_seller"),
+    /** Nomor B terakhir yang pernah diberikan. Nomor tidak dipakai ulang walau foto dihapus. */
+    nomorBuktiTerakhir: integer("nomor_bukti_terakhir").notNull().default(0),
     dikirimPada: waktu("dikirim_pada"),
     returDiajukanPada: waktu("retur_diajukan_pada"),
     paketReturDiterimaPada: waktu("paket_retur_diterima_pada"),
@@ -125,6 +131,8 @@ export const kasus = pgTable(
     ),
     check("kasus_jumlah_cek", sql`${t.jumlah} > 0`),
     check("kasus_harga_cek", sql`${t.harga} IS NULL OR ${t.harga} >= 0`),
+    check("kasus_klaim_seller_cek", sql`${t.klaimSeller} IS NULL OR char_length(${t.klaimSeller}) BETWEEN 1 AND 200`),
+    check("kasus_nomor_bukti_terakhir_cek", sql`${t.nomorBuktiTerakhir} >= 0`),
   ],
 );
 
@@ -220,6 +228,19 @@ export const pemeriksaan = pgTable(
     /** Semua permintaan ke Google, termasuk coba ulang. Kode membatasi 6; DB mengizinkan 12 untuk tahap 4. */
     jumlahPanggilan: integer("jumlah_panggilan").notNull().default(0),
     revisiRencana: integer("revisi_rencana").notNull().default(0),
+    /** Kekuatan dari Koordinator (tahap 3). Kolom kekuatan = kekuatan akhir, tidak pernah lebih tinggi dari ini. */
+    kekuatanKoordinator: kekuatanEnum("kekuatan_koordinator"),
+    /** Tahap Pembela dan Penguji, terpisah dari status Koordinator. */
+    statusArgumen: statusArgumenEnum("status_argumen").notNull().default("belum"),
+    kodeGalatArgumen: text("kode_galat_argumen"),
+    /** Catatan Pembela. Terisi = Pembela sudah selesai (juga saat tidak ada argumen). */
+    catatanPembela: text("catatan_pembela"),
+    /** Penjelasan risiko dari Penguji. */
+    risikoPenguji: text("risiko_penguji"),
+    /** Permintaan ulangan (coba ulang, perbaikan format, revisi rencana). Maks 2, ditambah 2 saat dilanjutkan. */
+    jumlahUlangan: integer("jumlah_ulangan").notNull().default(0),
+    /** Berapa kali uji argumen dilanjutkan. Maks 1. */
+    lanjutan: integer("lanjutan").notNull().default(0),
     dibuatPada: dibuatPada(),
     dimulaiPada: waktu("dimulai_pada"),
     /** Detak: diperbarui setiap langkah. Berjalan tanpa detak lebih dari 5 menit ditandai gagal. */
@@ -242,6 +263,9 @@ export const pemeriksaan = pgTable(
       .where(sql`${t.status} IN ('menunggu', 'berjalan')`),
     check("pemeriksaan_panggilan_cek", sql`${t.jumlahPanggilan} BETWEEN 0 AND 12`),
     check("pemeriksaan_revisi_cek", sql`${t.revisiRencana} BETWEEN 0 AND 1`),
+    check("pemeriksaan_argumen_gagal_cek", sql`${t.statusArgumen} <> 'gagal' OR ${t.kodeGalatArgumen} IS NOT NULL`),
+    check("pemeriksaan_ulangan_cek", sql`${t.jumlahUlangan} BETWEEN 0 AND 4`),
+    check("pemeriksaan_lanjutan_cek", sql`${t.lanjutan} BETWEEN 0 AND 1`),
     // Kasus contoh tidak bisa diperiksa AI: pemeriksaan AI selalu milik sesi.
     check("pemeriksaan_ai_sesi_cek", sql`${t.sumber} <> 'ai' OR ${t.sesiId} IS NOT NULL`),
     // Pemeriksaan AI butuh persetujuan seller. Di migrasi 0002 dipasang NOT VALID agar 2 baris uji tahap 2
@@ -326,8 +350,17 @@ export const argumen = pgTable(
     pihak: pihakArgumenEnum("pihak").notNull(),
     isi: text("isi").notNull(),
     urutan: integer("urutan").notNull(),
+    /** Status uji dari Penguji. Hanya untuk baris Penguji; NULL untuk contoh lama. */
+    statusUji: statusUjiEnum("status_uji"),
+    /** Kode syarat Shopee yang belum terpenuhi, dirujuk Penguji sebagai bukti yang tidak ada. */
+    syaratKurang: text("syarat_kurang")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (t) => [
+    check("argumen_status_uji_cek", sql`${t.statusUji} IS NULL OR ${t.pihak} = 'penguji'`),
+    check("argumen_syarat_kurang_cek", sql`${t.pihak} = 'penguji' OR cardinality(${t.syaratKurang}) = 0`),
     unique("argumen_pemeriksaan_urutan_uq").on(t.pemeriksaanId, t.urutan),
     unique("argumen_pemeriksaan_kode_pihak_uq").on(t.pemeriksaanId, t.kode, t.pihak),
   ],

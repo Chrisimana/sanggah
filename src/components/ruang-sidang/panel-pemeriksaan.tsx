@@ -6,9 +6,11 @@ import {
   CATATAN_PERLU_DICEK_ULANG,
   SUMBER_ATURAN,
   namaSyarat,
+  namaSyaratDariKode,
 } from "@/data/aturan-shopee";
 import { LabelSyarat } from "@/components/situs/status";
-import type { Argumen, Kasus } from "@/lib/types";
+import { LABEL_STATUS_UJI, PENJELASAN_STATUS_UJI, TEKS_TANPA_ARGUMEN } from "@/lib/pesan-ai";
+import type { Argumen, Kasus, KategoriRetur, Pemeriksaan } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
 import { useSorot } from "./konteks-sorot";
@@ -19,6 +21,7 @@ import {
   KeteranganAi,
   KontrolPeriksa,
   PesanGagal,
+  PesanGagalArgumen,
   ProgresPemeriksaan,
 } from "./pemeriksaan-ai";
 
@@ -26,7 +29,7 @@ export function idArgumen(a: Argumen) {
   return `argumen-${a.pihak.toLowerCase()}-${a.id}`;
 }
 
-function BlokArgumen({ a }: { a: Argumen }) {
+function BlokArgumen({ a, kategori }: { a: Argumen; kategori: KategoriRetur }) {
   const { terpilih } = useSorot();
   const merujuk = terpilih !== null && a.bukti.includes(terpilih);
   const pembela = a.pihak === "Pembela";
@@ -43,10 +46,48 @@ function BlokArgumen({ a }: { a: Argumen }) {
         {pembela ? `Pembela ${a.id}` : `Penguji membantah ${a.id}`}
         {merujuk && <span className="ml-2 font-sans text-kecil font-normal">merujuk {terpilih}</span>}
       </h4>
-      <p className="mt-1 max-w-[var(--container-baca)]">{a.isi}</p>
-      <p className="mt-2 flex flex-wrap items-center gap-2 text-kecil text-tinta-lembut">
-        Bukti: <DaftarChip ids={a.bukti} />
-      </p>
+      {!pembela && a.statusUji && (
+        <p className="mt-1 text-kecil">
+          <span
+            className={cn(
+              "cap border px-1.5 font-bold",
+              a.statusUji === "bertahan" && "border-kuat text-kuat",
+              a.statusUji === "lemah" && "border-perlu text-perlu",
+              a.statusUji === "gugur" && "border-lemah text-lemah",
+            )}
+          >
+            {LABEL_STATUS_UJI[a.statusUji]}
+          </span>{" "}
+          <span className="text-tinta-lembut">{PENJELASAN_STATUS_UJI[a.statusUji]}</span>
+        </p>
+      )}
+      {!pembela && a.celah ? (
+        <dl className="mt-2 max-w-[var(--container-baca)] space-y-2">
+          <div>
+            <dt className="text-kecil font-bold">Celah</dt>
+            <dd className="mt-0.5">{a.celah}</dd>
+          </div>
+          <div>
+            <dt className="text-kecil font-bold">Penilaian</dt>
+            <dd className="mt-0.5">{a.isi}</dd>
+          </div>
+        </dl>
+      ) : (
+        <p className="mt-1 max-w-[var(--container-baca)]">{a.isi}</p>
+      )}
+      {!pembela && a.keteranganSistem && (
+        <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">{a.keteranganSistem}</p>
+      )}
+      {a.bukti.length > 0 && (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-kecil text-tinta-lembut">
+          Bukti: <DaftarChip ids={a.bukti} />
+        </p>
+      )}
+      {!!a.syaratKurang?.length && (
+        <p className="mt-1 text-kecil text-tinta-lembut">
+          Syarat yang belum terpenuhi: {a.syaratKurang.map((id) => namaSyaratDariKode(kategori, id)).join(", ")}
+        </p>
+      )}
     </article>
   );
 }
@@ -117,6 +158,48 @@ function BelumAdaHasil({ kasus }: { kasus: Kasus }) {
   );
 }
 
+/** Argumen dan bantahan (simulasi atau AI). Untuk AI juga menampilkan catatan Pembela dan risiko dari Penguji. */
+function BagianArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
+  const ai = p.sumber === "ai";
+  const idArg = [...new Set(p.argumen.map((a) => a.id))];
+  if (ai && p.statusArgumen !== "selesai" && p.argumen.length === 0 && p.catatanPembela === null) return <ArgumenBelumTersedia />;
+  return (
+    <section aria-labelledby="judul-argumen">
+      <h3 id="judul-argumen" className="text-sedang">Argumen dan bantahan</h3>
+      <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
+        Pembela menyusun alasan banding dari bukti. Penguji mencari celahnya. Setiap klaim menunjuk nomor bukti atau syarat
+        yang belum terpenuhi.{ai ? " Klaim seller dibaca sebagai pernyataan, bukan bukti." : ""}
+      </p>
+      {ai && p.catatanPembela !== null && p.argumen.every((a) => a.pihak !== "Pembela") && (
+        <p className="mt-3 border-l-4 border-tinta py-2 pl-4">
+          <strong>Pembela: {TEKS_TANPA_ARGUMEN}.</strong> {p.catatanPembela}
+        </p>
+      )}
+      {ai && p.catatanPembela !== null && p.argumen.some((a) => a.pihak === "Pembela") && (
+        <p className="mt-2 text-kecil text-tinta-lembut">Catatan Pembela: {p.catatanPembela}</p>
+      )}
+      <div className="mt-3 space-y-4">
+        {idArg.map((id) => (
+          <div key={id} className="space-y-1">
+            {p.argumen
+              .filter((a) => a.id === id)
+              .sort((a, b) => Number(a.pihak === "Penguji") - Number(b.pihak === "Penguji"))
+              .map((a) => (
+                <BlokArgumen key={idArgumen(a)} a={a} kategori={kasus.kategori} />
+              ))}
+          </div>
+        ))}
+      </div>
+      {ai && p.risikoPenguji && (
+        <div className="mt-3 border-l-4 border-dashed border-tinta-lembut py-2 pl-4">
+          <p className="font-bold">Risiko menurut Penguji</p>
+          <p className="mt-1 max-w-[var(--container-baca)]">{p.risikoPenguji}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
   const { terpilih } = useSorot();
   const p = kasus.pemeriksaan;
@@ -132,7 +215,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
   const ai = p.sumber === "ai";
   const aturan = ATURAN_SHOPEE[kasus.kategori];
   const adaPendukung = kasus.bukti.some((b) => b.peran === "pendukung");
-  const idArg = [...new Set(p.argumen.map((a) => a.id))];
+  const argumenBerjalan = ai && p.statusArgumen === "berjalan";
 
   return (
     <div className="space-y-[var(--spacing-blok)]">
@@ -143,12 +226,16 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
       ) : (
         <KeteranganAi p={p} />
       )}
-      <section aria-labelledby="judul-rencana">
-        <h3 id="judul-rencana" className="text-sedang">Rencana agen</h3>
-        <DaftarLangkah langkah={p.rencana} selesai />
-      </section>
+      {argumenBerjalan && !kasus.contoh && <ProgresPemeriksaan key={`${p.id}-argumen`} kasus={kasus} awal={p} />}
+      {ai && !kasus.contoh && (p.statusArgumen === "gagal" || p.statusArgumen === "belum") && <PesanGagalArgumen kasus={kasus} p={p} />}
+      {!argumenBerjalan && (
+        <section aria-labelledby="judul-rencana">
+          <h3 id="judul-rencana" className="text-sedang">Rencana agen</h3>
+          <DaftarLangkah langkah={p.rencana} selesai />
+        </section>
+      )}
 
-      {ai && <HasilFotoAi p={p} />}
+      {ai && <HasilFotoAi p={p} bukti={kasus.bukti} />}
 
       <section aria-labelledby="judul-syarat">
         <h3 id="judul-syarat" className="text-sedang">Syarat bukti Shopee</h3>
@@ -160,7 +247,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
         )}
         <ul className="mt-3 border-y border-garis">
           {p.syarat.map((s) => {
-            const merujuk = terpilih !== null && s.bukti.includes(terpilih);
+            const merujuk = terpilih !== null && s.status !== "Kurang" && s.bukti.includes(terpilih);
             return (
               <li
                 key={s.idSyarat}
@@ -175,7 +262,8 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
                   <p className="text-kecil text-tinta-lembut">{s.catatan}</p>
                 </div>
                 <div className="flex items-center gap-2 sm:justify-end">
-                  <DaftarChip ids={s.bukti} />
+                  {/* Syarat Kurang tidak menampilkan nomor bukti, agar tidak terlihat seolah foto itu memenuhinya. */}
+                  {s.status !== "Kurang" && <DaftarChip ids={s.bukti} />}
                   <LabelSyarat status={s.status} />
                 </div>
               </li>
@@ -188,30 +276,9 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
         </p>
       </section>
 
-      {ai ? (
-        <ArgumenBelumTersedia />
-      ) : (
-      <section aria-labelledby="judul-argumen">
-        <h3 id="judul-argumen" className="text-sedang">Argumen dan bantahan</h3>
-        <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
-          Pembela menyusun alasan banding. Penguji mencari celahnya. Setiap klaim menunjuk nomor bukti.
-        </p>
-        <div className="mt-3 space-y-4">
-          {idArg.map((id) => (
-            <div key={id} className="space-y-1">
-              {p.argumen
-                .filter((a) => a.id === id)
-                .sort((a, b) => Number(a.pihak === "Penguji") - Number(b.pihak === "Penguji"))
-                .map((a) => (
-                  <BlokArgumen key={idArgumen(a)} a={a} />
-                ))}
-            </div>
-          ))}
-        </div>
-      </section>
-      )}
+      <BagianArgumen kasus={kasus} p={p} />
 
-      {ai && !kasus.contoh && <KontrolPeriksa kasus={kasus} ulang />}
+      {ai && !kasus.contoh && !argumenBerjalan && <KontrolPeriksa kasus={kasus} ulang />}
     </div>
   );
 }

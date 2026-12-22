@@ -40,9 +40,16 @@ export interface KonfigurasiAgen {
   modelFoto: string;
   /** Hanya model yang lulus uji pembacaan foto. NULL jika tidak ada. */
   modelFotoCadangan: string | null;
-  /** Semua permintaan ke Google per pemeriksaan, termasuk coba ulang. */
+  /** Panggilan utama per pemeriksaan (Koordinator, Pembela, Penguji). */
   maksPanggilan: number;
+  /** Ulangan per pemeriksaan: coba ulang 429/5xx, perbaikan format, dan revisi rencana. */
+  maksUlangan: number;
+  /** Batas waktu Koordinator. */
   batasWaktuTotalMs: number;
+  /** Batas waktu seluruh pekerjaan latar (Koordinator + Pembela + Penguji), di bawah maxDuration 300 detik. */
+  batasWaktuPekerjaanMs: number;
+  /** Pembela atau Penguji hanya dimulai jika sisa waktu minimal ini. */
+  minSisaArgumenMs: number;
   batasWaktuPermintaanMs: number;
   /** Jeda sebelum coba ulang ke-1 dan ke-2 untuk 429, 500, 503, 504. */
   jedaCobaUlangMs: number[];
@@ -52,8 +59,10 @@ export interface KonfigurasiAgen {
 
 export const STATUS_COBA_ULANG: ReadonlySet<number> = new Set([429, 500, 503, 504]);
 
-/** Batas jumlah_panggilan di database (CHECK 0..12) memberi ruang untuk tahap 4. */
+/** Batas jumlah_panggilan di database (CHECK 0..12): 6 + 2, ditambah 2 + 2 saat uji argumen dilanjutkan. */
 export const MAKS_PANGGILAN_DB = 12;
+/** Jatah untuk satu kali melanjutkan uji argumen tanpa membaca foto ulang. */
+export const JATAH_LANJUTAN = { utama: 2, ulangan: 2 } as const;
 
 function angka(nilai: string | undefined, bawaan: number, min: number, maks: number) {
   const n = Number(nilai);
@@ -65,8 +74,11 @@ export function konfigurasiDariEnv(env: Record<string, string | undefined>): Kon
     modelAgen: env.GEMINI_MODEL_AGEN || "gemini-3.5-flash-lite",
     modelFoto: env.GEMINI_MODEL_FOTO || "gemini-4-hydrogen",
     modelFotoCadangan: env.GEMINI_MODEL_FOTO_CADANGAN?.trim() || null,
-    maksPanggilan: angka(env.AI_MAKS_PANGGILAN, 6, 1, MAKS_PANGGILAN_DB),
+    maksPanggilan: angka(env.AI_MAKS_PANGGILAN, 6, 1, 8),
+    maksUlangan: 2,
     batasWaktuTotalMs: 240_000,
+    batasWaktuPekerjaanMs: 270_000,
+    minSisaArgumenMs: 30_000,
     batasWaktuPermintaanMs: 90_000,
     jedaCobaUlangMs: [5_000, 15_000],
     maksTungguGiliranMs: 60_000,

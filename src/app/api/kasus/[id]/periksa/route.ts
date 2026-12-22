@@ -1,10 +1,15 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { jawabGalat, ORIGIN_DITOLAK, originSah, TANPA_SESI } from "@/lib/server/api";
-import { jalankanPemeriksaanAi, mulaiPemeriksaanAi, statusPemeriksaanTerbaru } from "@/lib/server/pemeriksaan-ai";
+import {
+  jalankanPemeriksaanAi,
+  mulaiPemeriksaanAi,
+  statusPemeriksaanTerbaru,
+  tolakJikaKasusContoh,
+} from "@/lib/server/pemeriksaan-ai";
 import { ambilSesiId } from "@/lib/server/sesi";
 
-/** Batas waktu agen 240 detik; sisanya untuk menulis hasil ke database. */
+/** Koordinator maks 240 detik, seluruh pekerjaan (dengan Pembela dan Penguji) maks 270 detik. */
 export const maxDuration = 300;
 
 const SkemaMulai = z.object({ persetujuan: z.literal(true) });
@@ -14,6 +19,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/kasus/[id]/peri
   if (!originSah(req)) return ORIGIN_DITOLAK();
   const { id } = await ctx.params;
   try {
+    // E8: kasus contoh dijawab dengan pesan khusus, juga bila pengunjung belum punya sesi.
+    if (id.length <= 64) await tolakJikaKasusContoh(id);
     const sesiId = await ambilSesiId();
     if (!sesiId || !/^[0-9a-f-]{36}$/i.test(id)) return TANPA_SESI();
     const isi = SkemaMulai.safeParse(await req.json().catch(() => null));

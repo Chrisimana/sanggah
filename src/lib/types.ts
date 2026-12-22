@@ -61,6 +61,8 @@ export interface Bukti {
   teksResi?: string;
   /** URL baca sementara untuk foto unggahan. Tidak pernah disimpan. */
   url?: string;
+  /** Id baris bukti, hanya untuk pemilik kasus (hapus foto dan ganti jenis). */
+  uuid?: string;
 }
 
 /** Status satu syarat bukti Shopee pada sebuah pemeriksaan. */
@@ -82,12 +84,22 @@ export interface LangkahAgen {
   waktu: string | null;
 }
 
+export type StatusUji = "bertahan" | "lemah" | "gugur";
+
 export interface Argumen {
   /** P1, P2 untuk Pembela; bantahan Penguji memakai kode yang sama dengan argumen yang dibantah. */
   id: string;
   pihak: "Pembela" | "Penguji";
   isi: string;
   bukti: IdBukti[];
+  /** Hanya bantahan Penguji dari AI. */
+  statusUji?: StatusUji | null;
+  /** Syarat Shopee yang belum terpenuhi, dirujuk Penguji sebagai bukti yang tidak ada. */
+  syaratKurang?: IdSyarat[];
+  /** Bantahan Penguji: keberatan terkuat terhadap argumen. isi berisi penilaian. */
+  celah?: string | null;
+  /** Keterangan singkat dari sistem jika kode mengubah status. */
+  keteranganSistem?: string | null;
 }
 
 export type AksiSeller = "Setujui" | "Ubah" | "Tolak";
@@ -162,6 +174,15 @@ export interface Pemeriksaan {
   temuanFoto: TemuanFoto[];
   perbandingan: PerbandinganFotoTampil[];
   fotoTambahan: { permintaan: string; terkait: string }[];
+  /** Pembela dan Penguji (hanya AI). "belum" untuk hasil simulasi dan hasil AI sebelum tahap 4. */
+  statusArgumen: "belum" | "berjalan" | "selesai" | "gagal";
+  kodeGalatArgumen: string | null;
+  /** Kekuatan dari Koordinator; kekuatan di atas adalah kekuatan akhir (tidak pernah lebih tinggi). */
+  kekuatanKoordinator: Kekuatan | null;
+  catatanPembela: string | null;
+  risikoPenguji: string | null;
+  /** Sudah berapa kali uji argumen dilanjutkan (maks 1). */
+  lanjutan: number;
 }
 
 /** Kasus seperti yang dilihat satu pengunjung (hasil query dengan pemeriksaan kepemilikan). */
@@ -187,6 +208,10 @@ export interface Kasus {
   kedaluwarsaPada: string | null;
   /** Foto yang masih bisa ditambahkan (hanya kasus milik sendiri). */
   slotFotoTersisa: number;
+  /** Pernyataan seller (opsional). Bukan bukti. */
+  klaimSeller: string | null;
+  /** true setelah ada pemeriksaan AI apa pun: foto lama tidak bisa dihapus atau diganti jenisnya. */
+  fotoTerkunci: boolean;
 }
 
 /** Bentuk data sumber untuk 3 kasus contoh (dipakai seed dan landing). */

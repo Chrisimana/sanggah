@@ -25,6 +25,8 @@ export function pesanGagalAi(kode: string | null, sekarang: Date = new Date()): 
       return "Jawaban layanan AI tidak lolos pemeriksaan format, jadi tidak ada hasil yang disimpan. Coba lagi.";
     case "foto_tidak_tersedia":
       return "Foto bukti tidak bisa dibaca dari penyimpanan. Coba unggah ulang fotonya.";
+    case "foto_tidak_lengkap":
+      return "Ada foto bukti sah yang tidak ikut dibaca, jadi pemeriksaan dihentikan dan tidak dianggap selesai. Tidak ada hasil yang disimpan. Coba lagi.";
     case "macet":
       return "Pemeriksaan berhenti tanpa kabar lebih dari 5 menit dan ditandai gagal. Coba lagi.";
     default:
@@ -55,3 +57,47 @@ export const LABEL_JENIS_BANDING = {
   jumlah: "Jumlah",
   kondisi: "Kondisi",
 } as const;
+
+/** E8: pesan khusus saat kasus contoh diperiksa (ulang). */
+export const PESAN_KASUS_CONTOH_AI =
+  "Kasus contoh tidak memakai AI. Hasilnya simulasi tetap. Buat kasus baru untuk mencoba pemeriksaan AI.";
+
+/** Pemberitahuan sebelum menekan "Periksa bukti" (keputusan pemilik proyek: foto terkunci setelah pemeriksaan AI apa pun). */
+export const TEKS_FOTO_TERKUNCI =
+  "Setelah pemeriksaan dimulai, foto yang sudah ada terkunci: tidak bisa dihapus atau diganti jenisnya. Foto tambahan tetap bisa diunggah untuk periksa ulang.";
+
+export const LABEL_STATUS_UJI = {
+  bertahan: "Bertahan",
+  lemah: "Lemah",
+  gugur: "Gugur",
+} as const;
+
+export const PENJELASAN_STATUS_UJI = {
+  bertahan: "didukung bukti dan tidak ada celah besar",
+  lemah: "bukti kurang, tidak jelas, atau belum cukup",
+  gugur: "foto yang terbaca bertentangan dengan argumen",
+} as const;
+
+export const TEKS_TANPA_ARGUMEN = "Tidak ada argumen yang didukung bukti";
+
+export const PESAN_UJI_ARGUMEN_BELUM_SELESAI = "Uji argumen belum selesai";
+
+/** Pesan untuk kegagalan Pembela atau Penguji. Hasil pemeriksaan foto tetap tampil. */
+export function pesanGagalArgumen(kode: string | null, sekarang: Date = new Date()): string {
+  switch (kode) {
+    case "kuota_habis":
+      return pesanGagalAi(kode, sekarang);
+    case "batas_waktu":
+      return "Waktu pekerjaan habis sebelum Pembela atau Penguji selesai.";
+    case "batas_panggilan":
+      return "Jatah permintaan ke layanan AI untuk pemeriksaan ini sudah habis sebelum Pembela atau Penguji selesai.";
+    case "keluaran_tidak_sah":
+      return "Jawaban Pembela atau Penguji tidak lolos pemeriksaan, jadi tidak disimpan.";
+    case "sibuk":
+      return "Layanan AI sedang sibuk dan belum menjawab setelah dicoba ulang.";
+    case "macet":
+      return "Uji argumen berhenti tanpa kabar lebih dari 5 menit.";
+    default:
+      return "Uji argumen gagal karena galat layanan.";
+  }
+}

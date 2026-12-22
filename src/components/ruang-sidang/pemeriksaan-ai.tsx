@@ -4,16 +4,24 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
+  alasanTanpaPerbandingan,
+  gabungFotoBaca,
+  LABEL_STATUS_BACA,
+  nomorBelumDibaca,
+  statusBaca,
+} from "@/lib/foto-dibaca";
+import {
   LABEL_ARAH_TEMUAN,
   LABEL_HASIL_BANDING,
   LABEL_JENIS_BANDING,
-  LABEL_KUALITAS_FOTO,
   PESAN_MENUNGGU_GILIRAN,
   PESAN_SIBUK_AI,
   pesanGagalAi,
+  pesanGagalArgumen,
+  TEKS_FOTO_TERKUNCI,
   TEKS_PERSETUJUAN_AI,
 } from "@/lib/pesan-ai";
-import type { Kasus, LangkahAgen, Pemeriksaan } from "@/lib/types";
+import type { Bukti, IdBukti, Kasus, LangkahAgen, Pemeriksaan } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
 
@@ -67,6 +75,11 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
         />
         <span>{TEKS_PERSETUJUAN_AI}</span>
       </label>
+      {!kasus.fotoTerkunci && jumlahFoto > 0 && (
+        <p className="mt-2 max-w-[var(--container-baca)] border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
+          {TEKS_FOTO_TERKUNCI}
+        </p>
+      )}
       <Button className="mt-3" disabled={!bisa} onClick={periksa} aria-describedby={`${idSetuju}-ket`}>
         {sedang ? "Memulai…" : "Periksa bukti"}
       </Button>
@@ -131,14 +144,17 @@ export function DaftarLangkah({ langkah, selesai }: { langkah: LangkahAgen[]; se
 
 interface StatusPolling {
   status: "menunggu" | "berjalan" | "selesai" | "gagal";
+  statusArgumen?: "belum" | "berjalan" | "selesai" | "gagal";
   sibuk: boolean;
   langkah: { urutan: number; judul: string; hasil: string | null; status: string }[];
 }
 
+/** Polling status. Berhenti saat pemeriksaan berakhir dan uji argumen tidak sedang berjalan. */
 export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeriksaan }) {
   const router = useRouter();
   const [data, setData] = useState<StatusPolling>({
-    status: awal.status === "Berjalan" ? "berjalan" : "menunggu",
+    status: awal.status === "Berjalan" ? "berjalan" : awal.status === "Selesai" ? "selesai" : "menunggu",
+    statusArgumen: awal.statusArgumen,
     sibuk: false,
     langkah: awal.rencana.map((l) => ({ urutan: l.urutan, judul: l.judul, hasil: l.hasil, status: l.status.toLowerCase() })),
   });
@@ -155,7 +171,8 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
         if (r.ok && isi?.ok) {
           setPutus(false);
           setData(isi);
-          if (isi.status === "selesai" || isi.status === "gagal") {
+          const berakhir = isi.status === "gagal" || (isi.status === "selesai" && isi.statusArgumen !== "berjalan");
+          if (berakhir) {
             router.refresh();
             return;
           }
@@ -180,11 +197,18 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
     waktu: null,
   }));
 
+  const argumen = data.status === "selesai";
   return (
     <section aria-labelledby="judul-progres" aria-busy="true">
-      <h3 id="judul-progres" className="text-sedang">Pemeriksaan AI berjalan</h3>
+      <h3 id="judul-progres" className="text-sedang">{argumen ? "Pembela dan Penguji bekerja" : "Pemeriksaan AI berjalan"}</h3>
       <p role="status" aria-live="polite" className="mt-1 text-kecil font-bold">
-        {data.status === "menunggu" ? PESAN_MENUNGGU_GILIRAN : data.sibuk ? PESAN_SIBUK_AI : "Agen sedang bekerja. Halaman ini diperbarui sendiri."}
+        {data.status === "menunggu"
+          ? PESAN_MENUNGGU_GILIRAN
+          : data.sibuk
+            ? PESAN_SIBUK_AI
+            : argumen
+              ? "Foto sudah diperiksa. Pembela menyusun argumen, lalu Penguji mengujinya. Halaman ini diperbarui sendiri."
+              : "Agen sedang bekerja. Halaman ini diperbarui sendiri."}
       </p>
       {putus && <p className="mt-1 text-kecil text-perlu">Status belum bisa dimuat. Mencoba lagi…</p>}
       <DaftarLangkah langkah={langkah} selesai={false} />
@@ -205,9 +229,26 @@ export function KeteranganAi({ p }: { p: Pemeriksaan }) {
   );
 }
 
-export function HasilFotoAi({ p }: { p: Pemeriksaan }) {
+const nomorDari = (id: IdBukti) => Number(id.slice(1));
+
+export function HasilFotoAi({ p, bukti }: { p: Pemeriksaan; bukti: Bukti[] }) {
+  // Semua foto unggahan sah. Foto tanpa hasil baca berstatus "Belum dibaca", berbeda dari "Tidak terbaca".
+  const foto = gabungFotoBaca(
+    bukti.filter((b) => !b.ilustrasi).map((b) => ({ nomor: nomorDari(b.id), jenis: b.jenis })),
+    p.temuanFoto.map((t) => ({ nomor: nomorDari(t.bukti), kualitas: t.kualitas })),
+  );
+  const temuan = new Map(p.temuanFoto.map((t) => [nomorDari(t.bukti), t]));
+  const belum = nomorBelumDibaca(foto).map((n) => `B${n}` as IdBukti);
   return (
     <>
+      {belum.length > 0 && (
+        <p role="note" className="border-l-4 border-lemah bg-lemah-muda px-3 py-2 text-kecil">
+          <strong>Pemeriksaan ini tidak lengkap.</strong> Foto {belum.join(", ")} belum dibaca pada pemeriksaan ini, jadi
+          hasil di bawah belum memperhitungkannya. Belum dibaca tidak sama dengan tidak terbaca. Jalankan pemeriksaan ulang
+          bila kuota masih ada.
+        </p>
+      )}
+
       {p.arah && (
         <section aria-labelledby="judul-arah">
           <h3 id="judul-arah" className="text-sedang">Arah temuan</h3>
@@ -218,23 +259,48 @@ export function HasilFotoAi({ p }: { p: Pemeriksaan }) {
         </section>
       )}
 
-      {p.temuanFoto.length > 0 && (
+      {foto.length > 0 && (
         <section aria-labelledby="judul-temuan">
           <h3 id="judul-temuan" className="text-sedang">Yang terbaca dari foto</h3>
           <ul className="mt-2 border-y border-garis">
-            {p.temuanFoto.map((t) => (
-              <li key={t.bukti} className="grid gap-1 border-t border-garis px-1 py-2.5 first:border-t-0">
-                <p className="flex flex-wrap items-center gap-2">
-                  <DaftarChip ids={[t.bukti]} />
-                  <span className={cn("text-kecil font-bold", t.kualitas !== "jelas" && "text-perlu")}>
-                    {LABEL_KUALITAS_FOTO[t.kualitas]}
-                  </span>
-                </p>
-                <p className="text-kecil">Terlihat: {t.terlihat}</p>
-                <p className="text-kecil text-tinta-lembut">Belum pasti: {t.tidakPasti}</p>
-              </li>
-            ))}
+            {foto.map((f) => {
+              const t = temuan.get(f.nomor);
+              const s = statusBaca(f);
+              return (
+                <li key={f.nomor} className="grid gap-1 border-t border-garis px-1 py-2.5 first:border-t-0">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <DaftarChip ids={[`B${f.nomor}` as IdBukti]} />
+                    <span
+                      className={cn(
+                        "text-kecil font-bold",
+                        s === "kurang_jelas" && "text-perlu",
+                        (s === "tidak_terbaca" || s === "belum_dibaca") && "text-lemah",
+                      )}
+                    >
+                      {LABEL_STATUS_BACA[s]}
+                    </span>
+                  </p>
+                  {t ? (
+                    <>
+                      <p className="text-kecil">Terlihat: {t.terlihat}</p>
+                      <p className="text-kecil text-tinta-lembut">Belum pasti: {t.tidakPasti}</p>
+                    </>
+                  ) : (
+                    <p className="text-kecil text-tinta-lembut">Foto ini tidak dikirim ke pembaca foto pada pemeriksaan ini.</p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
+        </section>
+      )}
+
+      {p.perbandingan.length === 0 && foto.length > 0 && (
+        <section aria-labelledby="judul-banding">
+          <h3 id="judul-banding" className="text-sedang">Perbandingan foto</h3>
+          <p className="mt-1 max-w-[var(--container-baca)] text-kecil">
+            <strong>Tidak ada perbandingan.</strong> {alasanTanpaPerbandingan(foto)}
+          </p>
         </section>
       )}
 
@@ -292,6 +358,59 @@ export function PesanGagal({ p }: { p: Pemeriksaan }) {
       <h3 id="judul-gagal" className="text-sedang">Pemeriksaan gagal</h3>
       <p className="mt-1 text-kecil">{pesanGagalAi(p.kodeGalat)}</p>
       <p className="mt-1 text-kecil text-tinta-lembut">Tidak ada hasil yang ditampilkan dari pemeriksaan ini.</p>
+    </section>
+  );
+}
+
+/** Pembela atau Penguji gagal: hasil foto tetap tampil, dan seller bisa melanjutkan sekali tanpa membaca foto ulang. */
+export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
+  const router = useRouter();
+  const [sedang, setSedang] = useState(false);
+  const [pesan, setPesan] = useState<string | null>(null);
+  const bisaLanjut = p.lanjutan < 1;
+
+  async function lanjut() {
+    setSedang(true);
+    setPesan(null);
+    try {
+      const r = await fetch(`/api/kasus/${kasus.uuid}/periksa/lanjut`, { method: "POST" });
+      const isi = (await r.json().catch(() => null)) as { ok?: boolean; pesan?: string } | null;
+      if (!r.ok || !isi?.ok) {
+        setPesan(isi?.pesan ?? "Uji argumen belum bisa dilanjutkan. Coba lagi.");
+        setSedang(false);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setPesan("Server tidak bisa dihubungi. Coba lagi.");
+      setSedang(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="judul-argumen-gagal" className="border-l-4 border-perlu bg-perlu-muda px-3 py-2">
+      <h3 id="judul-argumen-gagal" className="text-sedang">
+        {p.statusArgumen === "belum" ? "Uji argumen belum dijalankan" : "Uji argumen belum selesai"}
+      </h3>
+      <p className="mt-1 text-kecil">
+        {p.statusArgumen === "belum"
+          ? "Hasil ini dibuat sebelum Pembela dan Penguji tersedia."
+          : pesanGagalArgumen(p.kodeGalatArgumen)}{" "}
+        Hasil pemeriksaan foto dan syarat di bawah tetap berlaku.
+      </p>
+      {bisaLanjut ? (
+        <>
+          <Button className="mt-2" variant="outline" disabled={sedang} onClick={lanjut}>
+            {sedang ? "Memulai…" : "Lanjutkan uji argumen"}
+          </Button>
+          <p className="mt-1 text-kecil text-tinta-lembut">Foto tidak dibaca ulang. Bisa dilanjutkan satu kali.</p>
+        </>
+      ) : (
+        <p className="mt-1 text-kecil text-tinta-lembut">Uji argumen sudah pernah dilanjutkan. Jalankan pemeriksaan baru bila perlu.</p>
+      )}
+      <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
+        {pesan}
+      </p>
     </section>
   );
 }

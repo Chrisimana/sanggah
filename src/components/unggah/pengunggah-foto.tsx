@@ -54,7 +54,8 @@ async function kirimJson<T>(url: string, isi?: unknown): Promise<T> {
 export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slotTersisa: number }) {
   const router = useRouter();
   const id = useId();
-  const [jenis, setJenis] = useState<JenisUnggah>("barang_retur");
+  // Tanpa pilihan bawaan: seller harus memilih jenis untuk setiap foto, agar foto packing tidak tercatat sebagai barang retur.
+  const [jenis, setJenis] = useState<JenisUnggah | "">("");
   const [daftar, setDaftar] = useState<Item[]>([]);
   const [sibuk, setSibuk] = useState(false);
   const masukan = useRef<HTMLInputElement>(null);
@@ -91,6 +92,8 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
       const sah = await kirimJson<{ kode: IdBukti }>(`/api/bukti/${slot.buktiId}/konfirmasi`);
       buktiId = null;
       ubah(item.kunci, { tahap: "sah", kode: sah.kode });
+      // Setelah satu foto terunggah, pilihan kembali ke "Pilih jenis foto".
+      setJenis("");
       router.refresh();
     } catch (e) {
       if (buktiId) await fetch(`/api/bukti/${buktiId}/batal`, { method: "POST" }).catch(() => {});
@@ -109,6 +112,10 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
 
   function pilih(files: FileList | null) {
     if (!files?.length) return;
+    if (!jenis) {
+      if (masukan.current) masukan.current.value = "";
+      return;
+    }
     const baru = Array.from(files)
       .slice(0, sisa)
       .map((berkas, i): Item => ({ kunci: `${Date.now()}-${i}`, nama: berkas.name, jenis, berkas, tahap: "antre" }));
@@ -144,36 +151,47 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
         Jangan unggah data asli pembeli.
       </p>
       {sisa > 0 ? (
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-end">
-          <div>
-            <Label htmlFor={`${id}-jenis`}>Jenis foto</Label>
-            <select
-              id={`${id}-jenis`}
-              value={jenis}
-              onChange={(e) => setJenis(e.target.value as JenisUnggah)}
-              className={cn(kelasKontrol, "mt-1 h-11")}
-              disabled={sibuk}
-            >
-              {JENIS_FOTO_UNGGAH.map((j) => (
-                <option key={j} value={j}>
-                  {LABEL_JENIS_FOTO[j]}
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-end">
+            <div>
+              <Label htmlFor={`${id}-jenis`}>Jenis foto</Label>
+              <select
+                id={`${id}-jenis`}
+                value={jenis}
+                onChange={(e) => setJenis(e.target.value as JenisUnggah | "")}
+                className={cn(kelasKontrol, "mt-1 h-11", !jenis && "text-tinta-lembut")}
+                disabled={sibuk}
+                aria-describedby={`${id}-jenis-bantuan`}
+              >
+                <option value="" disabled>
+                  Pilih jenis foto
                 </option>
-              ))}
-            </select>
+                {JENIS_FOTO_UNGGAH.map((j) => (
+                  <option key={j} value={j}>
+                    {LABEL_JENIS_FOTO[j]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label htmlFor={`${id}-berkas`}>Pilih foto</Label>
+              <input
+                ref={masukan}
+                id={`${id}-berkas`}
+                type="file"
+                accept="image/*"
+                multiple
+                disabled={sibuk || !jenis}
+                onChange={(e) => pilih(e.target.files)}
+                className="mt-1 block w-full text-kecil file:mr-3 file:h-10 file:cursor-pointer file:rounded-[var(--radius-kontrol)] file:border file:border-tinta file:bg-kertas file:px-4 file:font-bold file:text-tinta disabled:opacity-50 disabled:file:cursor-not-allowed"
+              />
+            </div>
           </div>
-          <div>
-            <Label htmlFor={`${id}-berkas`}>Pilih foto</Label>
-            <input
-              ref={masukan}
-              id={`${id}-berkas`}
-              type="file"
-              accept="image/*"
-              multiple
-              disabled={sibuk}
-              onChange={(e) => pilih(e.target.files)}
-              className="mt-1 block w-full text-kecil file:mr-3 file:h-10 file:cursor-pointer file:rounded-[var(--radius-kontrol)] file:border file:border-tinta file:bg-kertas file:px-4 file:font-bold file:text-tinta disabled:opacity-50"
-            />
-          </div>
+          <p id={`${id}-jenis-bantuan`} className="text-kecil text-tinta-lembut">
+            {jenis
+              ? `Foto berikutnya dicatat sebagai ${LABEL_JENIS_FOTO[jenis].toLowerCase()}.`
+              : "Pilih jenis foto dulu. Tombol pilih foto aktif setelah jenis dipilih."}
+          </p>
         </div>
       ) : (
         <p className="font-bold">Batas 6 foto untuk kasus ini sudah tercapai.</p>

@@ -12,6 +12,8 @@ import {
   ATURAN_SHOPEE,
   CATATAN_FOTO_PACKING,
   CATATAN_PERLU_DICEK_ULANG,
+  CONTOH_ALASAN_PEMBELI,
+  CONTOH_KLAIM_SELLER,
   DAFTAR_KATEGORI,
 } from "@/data/aturan-shopee";
 import { buatKasus, type HasilBuatKasus } from "@/lib/server/aksi-kasus";
@@ -191,11 +193,17 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
               ))}
             </select>
           </Isian>
-          <Isian id={`${id}-alasanPembeli`} label="Alasan retur dari pembeli" galat={g.alasanPembeli}>
+          <Isian
+            id={`${id}-alasanPembeli`}
+            label="Alasan retur dari pembeli"
+            bantuan={`Apa yang ditulis PEMBELI saat mengajukan retur. Contoh: ${CONTOH_ALASAN_PEMBELI[kategori]}`}
+            galat={g.alasanPembeli}
+          >
             <Textarea
               {...attr("alasanPembeli")}
               maxLength={500}
               placeholder="Tulis ulang dengan kata-kata sendiri, tanpa nama atau alamat pembeli."
+              aria-describedby={[`${id}-alasanPembeli-bantuan`, g.alasanPembeli ? `${id}-alasanPembeli-galat` : null].filter(Boolean).join(" ")}
             />
           </Isian>
           <Isian id={`${id}-tuntutan`} label="Tuntutan pembeli" galat={g.tuntutan}>
@@ -216,6 +224,23 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
             galat={g.batasBanding}
           >
             <Input {...attr("batasBanding")} type="datetime-local" required />
+          </Isian>
+        </fieldset>
+
+        <fieldset className="space-y-4">
+          <legend className="cap text-sedang">Klaim Anda sebagai seller</legend>
+          <Isian
+            id={`${id}-klaimSeller`}
+            label="Klaim Anda (opsional)"
+            bantuan={`Versi ANDA sebagai seller, bukan alasan pembeli: apa yang menurut Anda terjadi. Satu kalimat pendek. Agen membacanya sebagai pernyataan, bukan bukti. Contoh: ${CONTOH_KLAIM_SELLER[kategori]}`}
+            galat={g.klaimSeller}
+          >
+            <Input
+              {...attr("klaimSeller")}
+              maxLength={200}
+              placeholder="Boleh dikosongkan"
+              aria-describedby={[`${id}-klaimSeller-bantuan`, g.klaimSeller ? `${id}-klaimSeller-galat` : null].filter(Boolean).join(" ")}
+            />
           </Isian>
         </fieldset>
 

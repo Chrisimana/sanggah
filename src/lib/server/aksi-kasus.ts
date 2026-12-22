@@ -67,6 +67,8 @@ const SkemaKasusBaru = z.object({
   }),
   alasanPembeli: teks(3, 500, "Alasan retur"),
   tuntutan: teks(3, 200, "Tuntutan pembeli"),
+  /** Pernyataan seller (opsional). Disimpan sebagai data, bukan bukti. */
+  klaimSeller: opsional(200, "Klaim Anda"),
   batasBanding: z
     .string({ error: "Batas waktu banding wajib diisi." })
     .regex(POLA_WAKTU, "Isi batas waktu banding dari Seller Centre.")
@@ -147,6 +149,7 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
           harga: d.harga,
           alasanPembeli: d.alasanPembeli,
           tuntutan: d.tuntutan,
+          klaimSeller: d.klaimSeller,
           dikirimPada: d.dikirim,
           returDiajukanPada: d.returDiajukan,
           paketReturDiterimaPada: d.paketReturDiterima,

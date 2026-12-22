@@ -69,7 +69,7 @@ function TabelKasus({ daftar, sekarang, judul }: { daftar: RingkasanKasus[]; sek
                       {k.nomorPesanan}, {k.jumlahBukti} bukti
                     </span>
                     {kedaluwarsa && (
-                      <span className="block text-kecil text-tinta-lembut">Kedaluwarsa dalam {kedaluwarsa.teks}</span>
+                      <span className="block text-kecil text-tinta-lembut">{kedaluwarsa.lewat ? "Kedaluwarsa: sudah lewat" : `Kedaluwarsa dalam ${kedaluwarsa.teks}`}</span>
                     )}
                   </span>
                 </span>

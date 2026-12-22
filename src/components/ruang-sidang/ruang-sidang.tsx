@@ -58,6 +58,7 @@ export function RuangSidang({
     const p = kasus.pemeriksaan;
     if (!p) return peta;
     for (const s of p.syarat) {
+      if (s.status === "Kurang") continue; // syarat Kurang tidak merujuk foto
       for (const b of s.bukti) {
         tambah(b, { label: `syarat "${namaSyarat(kasus.kategori, s.idSyarat)}"`, target: `syarat-${s.idSyarat}` });
       }
@@ -144,7 +145,7 @@ export function RuangSidang({
               <div>
                 <dt className="text-tinta-lembut">Kedaluwarsa</dt>
                 <dd className="angka">
-                  {kedaluwarsa.teks === "Waktu habis" ? "Sudah lewat" : `${kedaluwarsa.teks} lagi`}
+                  {kedaluwarsa.lewat ? "Sudah lewat" : `${kedaluwarsa.teks} lagi`}
                   <span className="sr-only">, pada {formatWaktu(kasus.kedaluwarsaPada!)} WIB</span>
                 </dd>
               </div>

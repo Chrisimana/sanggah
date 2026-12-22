@@ -153,7 +153,7 @@ export async function konfirmasiUnggah(sesiId: string, buktiId: string) {
   // Beri nomor B secara berurutan, di bawah kunci baris kasus.
   const nomor = await db.transaction(async (tx) => {
     const [k] = await tx
-      .select({ id: schema.kasus.id })
+      .select({ id: schema.kasus.id, nomorTerakhir: schema.kasus.nomorBuktiTerakhir })
       .from(schema.kasus)
       .where(syaratKasusMilik(sesiId, b.kasusId))
       .for("update");
@@ -169,7 +169,9 @@ export async function konfirmasiUnggah(sesiId: string, buktiId: string) {
       .from(schema.bukti)
       .where(and(eq(schema.bukti.kasusId, b.kasusId), eq(schema.bukti.status, "sah")));
     if ((sah?.n ?? 0) >= MAKS_FOTO) throw new GalatPengguna(`Maksimal ${MAKS_FOTO} foto per kasus.`, 409);
-    const nomorBaru = (sah?.maks ?? 0) + 1;
+    // Nomor B tidak pernah dipakai ulang, walau foto dengan nomor terbesar sudah dihapus.
+    const nomorBaru = Math.max(k.nomorTerakhir, sah?.maks ?? 0) + 1;
+    await tx.update(schema.kasus).set({ nomorBuktiTerakhir: nomorBaru }).where(eq(schema.kasus.id, b.kasusId));
     await tx
       .update(schema.bukti)
       .set({
@@ -217,4 +219,84 @@ export async function batalkanUnggah(sesiId: string, buktiId: string) {
     .update(schema.bukti)
     .set({ status: "ditolak", alasanTolak: "Dibatalkan sebelum selesai diunggah", kunciSementara: null })
     .where(and(eq(schema.bukti.id, b.id), eq(schema.bukti.status, "menunggu_unggah")));
+}
+
+// ---------- Hapus foto dan ganti jenis (E6) ----------
+
+export const ALASAN_DIHAPUS_SELLER = "Dihapus seller";
+export const PESAN_FOTO_TERKUNCI =
+  "Foto ini terkunci karena kasus sudah pernah diperiksa AI. Anda tetap bisa menambah foto untuk periksa ulang.";
+
+/**
+ * Ambil bukti sah milik sesi di bawah kunci baris kasus, dan pastikan belum ada pemeriksaan AI apa pun
+ * (termasuk yang gagal). Kunci baris yang sama dipakai saat memulai pemeriksaan, jadi keduanya berurutan.
+ */
+async function buktiBolehDiubah(
+  tx: Parameters<Parameters<ReturnType<typeof ambilDb>["transaction"]>[0]>[0],
+  sesiId: string,
+  buktiId: string,
+) {
+  const [b] = await tx.select().from(schema.bukti).where(eq(schema.bukti.id, buktiId));
+  if (!b) throw new GalatPengguna("Foto tidak ditemukan.", 404);
+  const [k] = await tx.select({ id: schema.kasus.id }).from(schema.kasus).where(syaratKasusMilik(sesiId, b.kasusId)).for("update");
+  if (!k) throw new GalatPengguna("Foto tidak ditemukan.", 404);
+  // Baca ulang setelah mengunci kasus.
+  const [kini] = await tx.select().from(schema.bukti).where(eq(schema.bukti.id, buktiId));
+  if (!kini || kini.status !== "sah" || kini.nomor === null) throw new GalatPengguna("Foto ini sudah tidak ada.", 409);
+  const [ai] = await tx
+    .select({ id: schema.pemeriksaan.id })
+    .from(schema.pemeriksaan)
+    .where(and(eq(schema.pemeriksaan.kasusId, b.kasusId), eq(schema.pemeriksaan.sumber, "ai")))
+    .limit(1);
+  if (ai) throw new GalatPengguna(PESAN_FOTO_TERKUNCI, 409);
+  return kini;
+}
+
+/**
+ * Hapus foto sebelum pemeriksaan AI pertama. Baris tidak dihapus: statusnya menjadi "ditolak" (Dihapus seller)
+ * dengan kunci objek tetap tercatat sampai berkas di bucket benar-benar terhapus. Jika penghapusan di bucket
+ * gagal, baris itu tetap ditemukan pembersihan (lihat bersihkanFotoDihapus) dan saat kasus kedaluwarsa.
+ */
+export async function hapusBukti(sesiId: string, buktiId: string): Promise<{ kode: string }> {
+  const db = ambilDb();
+  const b = await db.transaction(async (tx) => {
+    const kini = await buktiBolehDiubah(tx, sesiId, buktiId);
+    await tx
+      .update(schema.bukti)
+      .set({ status: "ditolak", nomor: null, alasanTolak: ALASAN_DIHAPUS_SELLER })
+      .where(eq(schema.bukti.id, buktiId));
+    await tx.insert(schema.logAktivitas).values({
+      kasusId: kini.kasusId,
+      sesiId,
+      pelaku: "seller",
+      aksi: `Menghapus foto B${kini.nomor} (${LABEL_JENIS_FOTO[kini.jenis]})`,
+    });
+    return kini;
+  });
+  if (b.kunciObjek) {
+    try {
+      await hapusObjek(b.kunciObjek);
+      await db.update(schema.bukti).set({ kunciObjek: null }).where(eq(schema.bukti.id, buktiId));
+    } catch (e) {
+      // Berkas tetap tercatat di baris (kunci_objek) sehingga bisa dibersihkan nanti.
+      catatGalat("hapusBukti bucket", e instanceof Error ? new Error(e.name) : e);
+    }
+  }
+  return { kode: `B${b.nomor}` };
+}
+
+export async function gantiJenisBukti(sesiId: string, buktiId: string, jenis: (typeof JENIS_FOTO_UNGGAH)[number]) {
+  const db = ambilDb();
+  return db.transaction(async (tx) => {
+    const kini = await buktiBolehDiubah(tx, sesiId, buktiId);
+    if (kini.jenis === jenis) return { kode: `B${kini.nomor}` };
+    await tx.update(schema.bukti).set({ jenis, judul: LABEL_JENIS_FOTO[jenis] }).where(eq(schema.bukti.id, buktiId));
+    await tx.insert(schema.logAktivitas).values({
+      kasusId: kini.kasusId,
+      sesiId,
+      pelaku: "seller",
+      aksi: `Mengganti jenis foto B${kini.nomor}: ${LABEL_JENIS_FOTO[kini.jenis]} menjadi ${LABEL_JENIS_FOTO[jenis]}`,
+    });
+    return { kode: `B${kini.nomor}` };
+  });
 }

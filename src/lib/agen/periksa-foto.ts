@@ -1,6 +1,7 @@
 import { ThinkingLevel, type Part } from "@google/genai";
 import { z } from "zod";
 import { ATURAN_SHOPEE } from "@/data/aturan-shopee";
+import { JENIS_FOTO_AWAL, JENIS_FOTO_RETUR } from "@/lib/foto-dibaca";
 import type { JenisFoto, KategoriRetur } from "@/lib/types";
 import type { JawabanModel, PermintaanModel } from "./klien-model";
 
@@ -45,8 +46,8 @@ const KETERANGAN_JENIS: Record<JenisFoto, string> = {
   lainnya: "foto lainnya",
 };
 
-const JENIS_AWAL: ReadonlySet<JenisFoto> = new Set(["packing", "label_resi"]);
-const JENIS_RETUR: ReadonlySet<JenisFoto> = new Set(["barang_retur"]);
+const JENIS_AWAL = JENIS_FOTO_AWAL;
+const JENIS_RETUR = JENIS_FOTO_RETUR;
 
 export function labelFoto(nomor: number, jenis: JenisFoto) {
   return `B${nomor}, ${KETERANGAN_JENIS[jenis]}`;

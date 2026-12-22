@@ -1,4 +1,5 @@
 import "server-only";
+import { rapikanAlasanLama, teksBuktiKurang } from "@/lib/agen/syarat";
 import { and, asc, desc, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { ambilDb, schema } from "@/db/klien";
 import {
@@ -22,6 +23,7 @@ import type {
   SyaratBukti,
 } from "@/lib/types";
 import { tandaiMacet } from "./macet";
+import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
 
 /**
@@ -162,7 +164,7 @@ export async function daftarKasusUntuk(sesiId: string | null): Promise<Ringkasan
   );
 }
 
-async function keBukti(b: typeof bukti.$inferSelect): Promise<Kasus["bukti"][number]> {
+async function keBukti(b: typeof bukti.$inferSelect, milik = false): Promise<Kasus["bukti"][number]> {
   return {
     id: `B${b.nomor}` as IdBukti,
     judul: b.judul,
@@ -174,6 +176,7 @@ async function keBukti(b: typeof bukti.$inferSelect): Promise<Kasus["bukti"][num
     ilustrasi: (b.ilustrasi as Kasus["bukti"][number]["ilustrasi"]) ?? undefined,
     teksResi: b.teksResi ?? undefined,
     url: b.kunciObjek ? await urlBaca(b.kunciObjek) : undefined,
+    uuid: milik ? b.id : undefined,
   };
 }
 
@@ -195,7 +198,7 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
   if (!k.contoh && sesiId) await tandaiMacet(k.id);
   const db = ambilDb();
 
-  const [barisBukti, chat, slot, periksaMap] = await Promise.all([
+  const [barisBukti, chat, slot, periksaMap, [adaAi]] = await Promise.all([
     db.select().from(bukti).where(and(eq(bukti.kasusId, k.id), eq(bukti.status, "sah"))).orderBy(asc(bukti.nomor)),
     db.select().from(schema.pesanChat).where(eq(schema.pesanChat.kasusId, k.id)).orderBy(asc(schema.pesanChat.urutan)),
     k.contoh
@@ -205,7 +208,14 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
           .from(bukti)
           .where(and(eq(bukti.kasusId, k.id), syaratSlotTerpakai)),
     pemeriksaanTerbaru(sesiId, [k.id]),
+    // Pemeriksaan AI apa pun (juga yang gagal) mengunci foto lama.
+    db
+      .select({ id: pemeriksaan.id })
+      .from(pemeriksaan)
+      .where(and(eq(pemeriksaan.kasusId, k.id), eq(pemeriksaan.sumber, "ai")))
+      .limit(1),
   ]);
+  const milikSaya = !k.contoh && !!sesiId && k.sesiId === sesiId;
 
   const kodeBukti = new Map(barisBukti.map((b) => [b.id, `B${b.nomor}` as IdBukti]));
   const p = periksaMap.get(k.id) ?? null;
@@ -256,17 +266,23 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
           bukti: kodeUntuk(syaratBukti.filter((x) => x.hasilSyaratId === s.id).map((x) => x.buktiId)),
         }),
       ),
-      argumen: argumen.map(
-        (a): Argumen => ({
+      argumen: argumen.map((a): Argumen => {
+        const penguji = a.pihak === "penguji";
+        const isi = penguji ? pisahIsiBantahan(a.isi) : null;
+        return {
           id: a.kode,
-          pihak: a.pihak === "pembela" ? "Pembela" : "Penguji",
-          isi: a.isi,
+          pihak: penguji ? "Penguji" : "Pembela",
+          isi: isi ? isi.penilaian : a.isi,
+          celah: isi?.celah ?? null,
+          keteranganSistem: isi?.keteranganSistem ?? null,
           bukti: kodeUntuk(argumenBukti.filter((x) => x.argumenId === a.id).map((x) => x.buktiId)),
-        }),
-      ),
+          statusUji: a.statusUji,
+          syaratKurang: a.syaratKurang as IdSyarat[],
+        };
+      }),
       kekuatan: dariDbKekuatan(p.kekuatan),
-      alasan: p.alasan,
-      buktiKurang: p.buktiKurang,
+      alasan: p.alasan === null ? null : rapikanAlasanLama(p.alasan),
+      buktiKurang: p.buktiKurang.map(teksBuktiKurang),
       selesaiPada: iso(p.selesaiPada),
       kodeGalat: p.kodeGalat,
       arah: p.arahTemuan,
@@ -285,6 +301,12 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
         keterangan: c.keterangan,
       })),
       fotoTambahan: fotoTambahanDari(p.pengamatanFoto),
+      statusArgumen: p.statusArgumen,
+      kodeGalatArgumen: p.kodeGalatArgumen,
+      kekuatanKoordinator: dariDbKekuatan(p.kekuatanKoordinator),
+      catatanPembela: p.catatanPembela,
+      risikoPenguji: p.risikoPenguji,
+      lanjutan: p.lanjutan,
     };
     kep = kepMap.get(p.id) ?? null;
   }
@@ -309,12 +331,14 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
       paketReturDiterima: iso(k.paketReturDiterimaPada),
       tuntutan: k.tuntutan,
     },
-    bukti: await Promise.all(barisBukti.map(keBukti)),
+    bukti: await Promise.all(barisBukti.map((b) => keBukti(b, milikSaya))),
     chat: chat.map((c) => ({ dari: c.dari === "pembeli" ? "Pembeli" : "Seller", isi: c.isi, waktu: iso(c.dikirimPada) })),
     pemeriksaan: hasil,
     keputusan: kep,
     kedaluwarsaPada: iso(k.kedaluwarsaPada),
     slotFotoTersisa: k.contoh ? 0 : Math.max(0, MAKS_FOTO - (slot[0]?.n ?? 0)),
+    klaimSeller: k.klaimSeller,
+    fotoTerkunci: k.contoh || !!adaAi,
   };
 }
 

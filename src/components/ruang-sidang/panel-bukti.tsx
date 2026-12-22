@@ -1,15 +1,109 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { kelasKontrol } from "@/components/ui/input";
 import { Ilustrasi } from "@/components/ilustrasi/ilustrasi";
 import { Penanda } from "@/components/situs/penanda";
 import { PengunggahFoto } from "@/components/unggah/pengunggah-foto";
-import { LABEL_JENIS_FOTO, type Bukti, type Kasus } from "@/lib/types";
+import { JENIS_FOTO_UNGGAH, LABEL_JENIS_FOTO, type Bukti, type JenisFoto, type Kasus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatRupiah, formatTanggal, formatWaktu } from "@/lib/waktu";
 import { useSorot } from "./konteks-sorot";
 
-function KartuBukti({ b, utama }: { b: Bukti; utama: boolean }) {
+/** E6: ganti jenis dan hapus foto, hanya sebelum pemeriksaan AI pertama. Server memeriksa ulang kepemilikan dan kunci. */
+function UbahBukti({ b }: { b: Bukti }) {
+  const router = useRouter();
+  const id = useId();
+  const [tanyaHapus, setTanyaHapus] = useState(false);
+  const [sedang, setSedang] = useState(false);
+  const [pesan, setPesan] = useState<string | null>(null);
+
+  async function kirim(metode: "DELETE" | "PATCH", isi?: { jenis: JenisFoto }) {
+    setSedang(true);
+    setPesan(null);
+    try {
+      const r = await fetch(`/api/bukti/${b.uuid}`, {
+        method: metode,
+        headers: isi ? { "Content-Type": "application/json" } : undefined,
+        body: isi ? JSON.stringify(isi) : undefined,
+      });
+      const j = (await r.json().catch(() => null)) as { ok?: boolean; pesan?: string } | null;
+      if (!r.ok || !j?.ok) {
+        setPesan(j?.pesan ?? "Perubahan belum tersimpan. Coba lagi.");
+        setSedang(false);
+        return;
+      }
+      setTanyaHapus(false);
+      setSedang(false);
+      router.refresh();
+    } catch {
+      setPesan("Server tidak bisa dihubungi. Coba lagi.");
+      setSedang(false);
+    }
+  }
+
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <div>
+        <label htmlFor={`${id}-jenis`} className="text-kecil text-tinta-lembut">
+          Jenis foto {b.id}
+        </label>
+        <select
+          id={`${id}-jenis`}
+          value={b.jenis}
+          disabled={sedang}
+          onChange={(e) => kirim("PATCH", { jenis: e.target.value as JenisFoto })}
+          className={cn(kelasKontrol, "h-9 text-kecil")}
+        >
+          {JENIS_FOTO_UNGGAH.map((j) => (
+            <option key={j} value={j}>
+              {LABEL_JENIS_FOTO[j]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!tanyaHapus ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={sedang}
+          onClick={() => setTanyaHapus(true)}
+          aria-label={`Hapus foto ${b.id}`}
+        >
+          Hapus
+        </Button>
+      ) : (
+        <div role="alertdialog" aria-labelledby={`${id}-tanya`} className="border-2 border-tinta bg-kertas p-2 text-kecil">
+          <p id={`${id}-tanya`} className="font-bold">
+            Hapus foto {b.id}?
+          </p>
+          <p className="mt-0.5">Berkas dihapus dari penyimpanan. Nomor {b.id} tidak dipakai lagi.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="tolak" disabled={sedang} onClick={() => kirim("DELETE")} autoFocus>
+              {sedang ? "Menghapus…" : "Hapus foto"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={sedang} onClick={() => setTanyaHapus(false)}>
+              Batal
+            </Button>
+          </div>
+        </div>
+      )}
+      <p role="status" aria-live="polite" className="min-h-4 text-kecil font-bold text-lemah">
+        {pesan}
+      </p>
+    </div>
+  );
+}
+
+function KartuBukti({ b, utama, bisaUbah }: { b: Bukti; utama: boolean; bisaUbah: boolean }) {
   const { terpilih, pilih, rujukan } = useSorot();
+  const labelPeran =
+    b.peran === "syarat" ? "Bukti syarat" : b.peran === "pendukung" ? "Bukti pendukung" : LABEL_JENIS_FOTO[b.jenis];
+  // Judul bawaan foto unggahan sama dengan jenisnya ("Foto packing"); jangan ditulis dua kali.
+  const tampilPeran = labelPeran.trim().toLowerCase() !== b.judul.trim().toLowerCase();
   const aktif = terpilih === b.id;
   const daftarRujukan = rujukan[b.id] ?? [];
   return (
@@ -47,17 +141,12 @@ function KartuBukti({ b, utama }: { b: Bukti; utama: boolean }) {
         </span>
         <span className="mt-1.5 block font-bold leading-snug">{b.judul}</span>
         <span className="mt-0.5 flex flex-wrap gap-x-2 text-kecil text-tinta-lembut">
-          <span>
-            {b.peran === "syarat"
-              ? "Bukti syarat"
-              : b.peran === "pendukung"
-                ? "Bukti pendukung"
-                : LABEL_JENIS_FOTO[b.jenis]}
-          </span>
+          {tampilPeran && <span>{labelPeran}</span>}
           {b.kualitas === "Buram" && <span className="font-bold text-perlu">Buram</span>}
           {b.sumber === "Pembeli" && <span>Dari pembeli</span>}
         </span>
       </button>
+      {bisaUbah && b.uuid && <UbahBukti b={b} />}
       {aktif && (
         <div className="mt-2 border-l-4 border-penanda bg-penanda-muda px-2 py-1.5 text-kecil">
           <p>{b.keterangan}</p>
@@ -110,9 +199,14 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
         ) : (
           <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4">
             {kasus.bukti.map((b, i) => (
-              <KartuBukti key={b.id} b={b} utama={i === 0} />
+              <KartuBukti key={b.id} b={b} utama={i === 0} bisaUbah={milikSaya && !kasus.fotoTerkunci} />
             ))}
           </ul>
+        )}
+        {milikSaya && kasus.fotoTerkunci && kasus.bukti.length > 0 && (
+          <p className="mt-3 text-kecil text-tinta-lembut">
+            Foto terkunci karena kasus ini sudah pernah diperiksa AI. Anda tetap bisa menambah foto untuk periksa ulang.
+          </p>
         )}
       </section>
 
@@ -134,6 +228,18 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
           )}
           <Baris label="Alasan pembeli" isi={kasus.alasanPembeli} />
           <Baris label="Tuntutan" isi={p.tuntutan} />
+          {(kasus.klaimSeller || !kasus.contoh) && (
+            <Baris
+              label="Klaim Anda"
+              isi={
+                kasus.klaimSeller ? (
+                  `${kasus.klaimSeller} (pernyataan, bukan bukti)`
+                ) : (
+                  <span className="text-tinta-lembut">Tidak diisi</span>
+                )
+              }
+            />
+          )}
           <Baris label="Batas banding" isi={`${formatWaktu(kasus.batasBanding)} WIB`} />
         </dl>
       </section>

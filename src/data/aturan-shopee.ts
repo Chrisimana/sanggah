@@ -18,6 +18,12 @@ export const ATURAN_VERSI = "2026-08-10";
 export interface AturanSyarat {
   id: IdSyarat;
   nama: string;
+  /**
+   * true = syarat ini membuktikan keadaan PAKET RETUR yang diterima seller. Foto jenis packing (diambil sebelum
+   * barang dikirim) tidak boleh dipakai untuk memenuhi atau menilai syarat ini; foto packing hanya pembanding.
+   * Ini penegakan Sanggah atas makna syarat, bukan aturan Shopee tambahan.
+   */
+  buktiPaketRetur: boolean;
 }
 
 export interface AturanKategori {
@@ -29,9 +35,9 @@ export interface AturanKategori {
 }
 
 const SYARAT_FOTO_RETUR: AturanSyarat[] = [
-  { id: "kemasan-diterima", nama: "Foto kemasan saat diterima" },
-  { id: "jumlah-barang", nama: "Foto jumlah barang" },
-  { id: "resi-retur", nama: "Foto resi paket retur" },
+  { id: "kemasan-diterima", nama: "Foto kemasan saat diterima", buktiPaketRetur: true },
+  { id: "jumlah-barang", nama: "Foto jumlah barang", buktiPaketRetur: true },
+  { id: "resi-retur", nama: "Foto resi paket retur", buktiPaketRetur: true },
 ];
 
 export const ATURAN_SHOPEE: Record<KategoriRetur, AturanKategori> = {
@@ -54,8 +60,10 @@ export const ATURAN_SHOPEE: Record<KategoriRetur, AturanKategori> = {
       {
         id: "bukti-ketidaksesuaian",
         nama: "Foto atau video yang menunjukkan ketidaksesuaian",
+        // Ketidaksesuaian jumlah dibuktikan dari kondisi sebelum dikirim, jadi foto packing sah.
+        buktiPaketRetur: false,
       },
-      { id: "penjelasan", nama: "Penjelasan ketidaksesuaian" },
+      { id: "penjelasan", nama: "Penjelasan ketidaksesuaian", buktiPaketRetur: false },
     ],
     perluDicekUlang: false,
   },
@@ -96,6 +104,30 @@ export const CATATAN_PERLU_DICEK_ULANG =
 
 export const CATATAN_FOTO_PACKING =
   "Foto packing adalah bukti pendukung, bukan syarat resmi pada daftar ini.";
+
+/** Syarat yang membuktikan paket retur: foto packing tidak boleh dipakai untuknya. */
+export function syaratPaketRetur(kategori: KategoriRetur, id: IdSyarat): boolean {
+  return ATURAN_SHOPEE[kategori].syarat.find((s) => s.id === id)?.buktiPaketRetur ?? false;
+}
+
+/** Contoh isian kolom klaim seller per kategori (hanya contoh tampilan, bukan aturan). Ditulis dari sisi seller. */
+export const CONTOH_KLAIM_SELLER: Record<KategoriRetur, string> = {
+  "tidak-lengkap": "Tutup botol terpasang saat dikemas, tetapi tidak ada di paket retur",
+  "berbeda-dipakai": "Sepatu retur bukan pasangan yang saya kirim",
+  "jumlah-dana-salah": "Saya mengirim 3 mug, pembeli menulis 2",
+};
+
+/** Contoh isian kolom alasan retur dari pembeli (hanya contoh tampilan). Ditulis dari sisi pembeli. */
+export const CONTOH_ALASAN_PEMBELI: Record<KategoriRetur, string> = {
+  "tidak-lengkap": "Botol datang tanpa tutup",
+  "berbeda-dipakai": "Ukuran sepatu tidak sesuai pesanan",
+  "jumlah-dana-salah": "Saya hanya menerima 2 mug, padahal memesan 3",
+};
+
+/** Nama syarat dari kode. Kode yang tidak dikenal ditampilkan apa adanya. */
+export function namaSyaratDariKode(kategori: KategoriRetur, kode: string): string {
+  return ATURAN_SHOPEE[kategori].syarat.find((s) => s.id === kode)?.nama ?? kode;
+}
 
 export function namaSyarat(kategori: KategoriRetur, id: IdSyarat): string {
   return (
