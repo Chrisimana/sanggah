@@ -12,6 +12,15 @@ import type { Argumen, Kasus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
 import { useSorot } from "./konteks-sorot";
+import {
+  ArgumenBelumTersedia,
+  DaftarLangkah,
+  HasilFotoAi,
+  KeteranganAi,
+  KontrolPeriksa,
+  PesanGagal,
+  ProgresPemeriksaan,
+} from "./pemeriksaan-ai";
 
 export function idArgumen(a: Argumen) {
   return `argumen-${a.pihak.toLowerCase()}-${a.id}`;
@@ -54,42 +63,56 @@ function SumberAturan() {
   );
 }
 
-/** Kasus tanpa hasil pemeriksaan: tampilkan syarat yang akan dicek, tanpa hasil karangan. */
-function BelumDiperiksa({ kasus }: { kasus: Kasus }) {
+/** Daftar syarat yang akan dicek, tanpa hasil karangan. */
+function SyaratAkanDicek({ kasus }: { kasus: Kasus }) {
   const aturan = ATURAN_SHOPEE[kasus.kategori];
+  return (
+    <section aria-labelledby="judul-syarat-tunggu">
+      <h3 id="judul-syarat-tunggu" className="text-sedang">Syarat bukti yang akan dicek</h3>
+      <p className="mt-1 font-bold">{aturan.judul}</p>
+      {aturan.perluDicekUlang && (
+        <p className="mt-2 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
+          <strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}
+        </p>
+      )}
+      <ul className="mt-3 border-y border-garis">
+        {aturan.syarat.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-garis px-1 py-2.5 first:border-t-0">
+            <span className="font-bold">{s.nama}</span>
+            <span className="text-kecil text-tinta-lembut">Belum diperiksa</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-kecil text-tinta-lembut">
+        {CATATAN_FOTO_PACKING} <SumberAturan />
+      </p>
+    </section>
+  );
+}
+
+/** Kasus pengunjung yang belum punya hasil selesai: tombol periksa, progres, atau pesan gagal. */
+function BelumAdaHasil({ kasus }: { kasus: Kasus }) {
   const p = kasus.pemeriksaan;
-  const judul =
-    p?.status === "Berjalan" ? "Pemeriksaan berjalan" : p?.status === "Gagal" ? "Pemeriksaan gagal" : "Menunggu pemeriksaan";
+  if (p && (p.status === "Menunggu" || p.status === "Berjalan")) {
+    return (
+      <div className="space-y-[var(--spacing-blok)]">
+        <ProgresPemeriksaan key={p.id} kasus={kasus} awal={p} />
+        <SyaratAkanDicek kasus={kasus} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-[var(--spacing-blok)]">
-      <section aria-labelledby="judul-menunggu" className="border-l-4 border-tinta pl-4">
-        <h3 id="judul-menunggu" className="text-sedang">{judul}</h3>
-        <p className="mt-1 max-w-[var(--container-baca)]">
-          {p?.status === "Gagal"
-            ? "Pemeriksaan terakhir gagal. Belum ada hasil yang bisa dipakai."
-            : "Agen belum memeriksa kasus ini. Di tahap ini pemeriksaan agen belum tersedia, jadi tidak ada hasil yang ditampilkan."}
-        </p>
-      </section>
-      <section aria-labelledby="judul-syarat-tunggu">
-        <h3 id="judul-syarat-tunggu" className="text-sedang">Syarat bukti yang akan dicek</h3>
-        <p className="mt-1 font-bold">{aturan.judul}</p>
-        {aturan.perluDicekUlang && (
-          <p className="mt-2 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
-            <strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}
-          </p>
-        )}
-        <ul className="mt-3 border-y border-garis">
-          {aturan.syarat.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-garis px-1 py-2.5 first:border-t-0">
-              <span className="font-bold">{s.nama}</span>
-              <span className="text-kecil text-tinta-lembut">Belum diperiksa</span>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-2 text-kecil text-tinta-lembut">
-          {CATATAN_FOTO_PACKING} <SumberAturan />
-        </p>
-      </section>
+      {p?.status === "Gagal" && <PesanGagal p={p} />}
+      {p?.status === "Gagal" && p.rencana.length > 0 && (
+        <section aria-labelledby="judul-langkah-gagal">
+          <h3 id="judul-langkah-gagal" className="text-sedang">Langkah terakhir</h3>
+          <DaftarLangkah langkah={p.rencana} selesai />
+        </section>
+      )}
+      <KontrolPeriksa kasus={kasus} ulang={p?.status === "Gagal"} />
+      <SyaratAkanDicek kasus={kasus} />
+      <ArgumenBelumTersedia />
     </div>
   );
 }
@@ -97,37 +120,35 @@ function BelumDiperiksa({ kasus }: { kasus: Kasus }) {
 export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
   const { terpilih } = useSorot();
   const p = kasus.pemeriksaan;
-  if (!p || p.status !== "Selesai") return <BelumDiperiksa kasus={kasus} />;
+  if (!kasus.contoh && (!p || p.status !== "Selesai")) return <BelumAdaHasil kasus={kasus} />;
+  if (!p || p.status !== "Selesai") {
+    return (
+      <div className="space-y-[var(--spacing-blok)]">
+        <p className="text-kecil text-tinta-lembut">Kasus contoh memakai ilustrasi, jadi tidak bisa diperiksa AI.</p>
+        <SyaratAkanDicek kasus={kasus} />
+      </div>
+    );
+  }
+  const ai = p.sumber === "ai";
   const aturan = ATURAN_SHOPEE[kasus.kategori];
   const adaPendukung = kasus.bukti.some((b) => b.peran === "pendukung");
   const idArg = [...new Set(p.argumen.map((a) => a.id))];
 
   return (
     <div className="space-y-[var(--spacing-blok)]">
-      {p.sumber === "simulasi" && (
+      {p.sumber === "simulasi" ? (
         <p className="text-kecil text-tinta-lembut">
-          Hasil pemeriksaan ini simulasi contoh, bukan keluaran AI.
+          Hasil pemeriksaan ini simulasi contoh, bukan keluaran AI. Kasus contoh memakai ilustrasi, jadi tidak bisa diperiksa AI.
         </p>
+      ) : (
+        <KeteranganAi p={p} />
       )}
       <section aria-labelledby="judul-rencana">
         <h3 id="judul-rencana" className="text-sedang">Rencana agen</h3>
-        <ol className="mt-2">
-          {p.rencana.map((l) => (
-            <li key={l.urutan} className="grid grid-cols-[1.75rem_1fr] gap-x-2 border-t border-garis py-2 first:border-t-0">
-              <span className="cap angka text-sedang leading-6 text-tinta-lembut">{l.urutan}</span>
-              <div>
-                <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <span className="font-bold">{l.judul}</span>
-                  <span className={cn("text-kecil", l.status === "Selesai" ? "text-tinta-lembut" : "font-bold text-tinta")}>
-                    {l.status}
-                  </span>
-                </p>
-                {l.hasil && <p className="text-kecil text-tinta-lembut">{l.hasil}</p>}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <DaftarLangkah langkah={p.rencana} selesai />
       </section>
+
+      {ai && <HasilFotoAi p={p} />}
 
       <section aria-labelledby="judul-syarat">
         <h3 id="judul-syarat" className="text-sedang">Syarat bukti Shopee</h3>
@@ -167,6 +188,9 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
         </p>
       </section>
 
+      {ai ? (
+        <ArgumenBelumTersedia />
+      ) : (
       <section aria-labelledby="judul-argumen">
         <h3 id="judul-argumen" className="text-sedang">Argumen dan bantahan</h3>
         <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
@@ -185,6 +209,9 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
           ))}
         </div>
       </section>
+      )}
+
+      {ai && !kasus.contoh && <KontrolPeriksa kasus={kasus} ulang />}
     </div>
   );
 }

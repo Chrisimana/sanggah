@@ -3,8 +3,10 @@ import {
   bigint,
   boolean,
   check,
+  date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -16,7 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * Skema database Sanggah (tahap 2).
+ * Skema database Sanggah (tahap 3: agen Koordinator, pembacaan foto, kuota model).
  * Semua waktu bertipe timestamptz: Postgres menyimpannya dalam UTC.
  * Aturan Shopee TIDAK disimpan di sini; kasus hanya menyimpan aturan_id dan aturan_versi.
  */
@@ -57,6 +59,12 @@ export const statusLangkahEnum = pgEnum("status_langkah", [
 export const pihakArgumenEnum = pgEnum("pihak_argumen", ["pembela", "penguji"]);
 export const aksiKeputusanEnum = pgEnum("aksi_keputusan", ["setujui", "ubah", "tolak", "batal"]);
 export const pelakuEnum = pgEnum("pelaku", ["agen", "seller", "sistem"]);
+/** Tahap 3. Hasil sama/berbeda/tidak_pasti dihitung kode dari pengamatan model, bukan dipilih model. */
+export const kualitasFotoEnum = pgEnum("kualitas_foto", ["jelas", "kurang_jelas", "tidak_terbaca"]);
+export const jenisBandingEnum = pgEnum("jenis_banding", ["kelengkapan", "jumlah", "kondisi"]);
+export const hasilBandingEnum = pgEnum("hasil_banding", ["sama", "berbeda", "tidak_pasti"]);
+export const arahTemuanEnum = pgEnum("arah_temuan", ["mendukung", "bertentangan", "belum_pasti"]);
+export const peranPanggilanEnum = pgEnum("peran_panggilan", ["agen", "foto"]);
 
 // ---------- Sesi anonim ----------
 
@@ -191,7 +199,10 @@ export const pemeriksaan = pgTable(
     /** NULL = hasil contoh bersama yang terlihat oleh semua pengunjung. */
     sesiId: uuid("sesi_id").references(() => sesi.id, { onDelete: "cascade" }),
     sumber: sumberPemeriksaanEnum("sumber").notNull(),
+    /** Model agen (Koordinator) yang benar-benar dipakai. */
     model: text("model"),
+    /** Model pembaca foto yang benar-benar dipakai. */
+    modelFoto: text("model_foto"),
     status: statusPemeriksaanEnum("status").notNull().default("menunggu"),
     kekuatan: kekuatanEnum("kekuatan"),
     alasan: text("alasan"),
@@ -200,7 +211,19 @@ export const pemeriksaan = pgTable(
       .notNull()
       .default(sql`'{}'::text[]`),
     kodeGalat: text("kode_galat"),
+    /** Arah temuan terhadap alasan banding seller, dari model. Kekuatan tetap dihitung kode. */
+    arahTemuan: arahTemuanEnum("arah_temuan"),
+    /** Pengamatan foto yang sudah lolos validasi Zod (termasuk usulan foto tambahan). */
+    pengamatanFoto: jsonb("pengamatan_foto"),
+    /** Waktu seller menyetujui teks pengiriman data ke layanan AI Google. */
+    persetujuanAiPada: waktu("persetujuan_ai_pada"),
+    /** Semua permintaan ke Google, termasuk coba ulang. Kode membatasi 6; DB mengizinkan 12 untuk tahap 4. */
+    jumlahPanggilan: integer("jumlah_panggilan").notNull().default(0),
+    revisiRencana: integer("revisi_rencana").notNull().default(0),
     dibuatPada: dibuatPada(),
+    dimulaiPada: waktu("dimulai_pada"),
+    /** Detak: diperbarui setiap langkah. Berjalan tanpa detak lebih dari 5 menit ditandai gagal. */
+    diperbaruiPada: waktu("diperbarui_pada").notNull().defaultNow(),
     selesaiPada: waktu("selesai_pada"),
   },
   (t) => [
@@ -214,6 +237,23 @@ export const pemeriksaan = pgTable(
       sql`${t.status} <> 'selesai' OR (${t.kekuatan} IS NOT NULL AND ${t.alasan} IS NOT NULL AND ${t.selesaiPada} IS NOT NULL)`,
     ),
     check("pemeriksaan_gagal_cek", sql`${t.status} <> 'gagal' OR ${t.kodeGalat} IS NOT NULL`),
+    index("pemeriksaan_aktif_detak_idx")
+      .on(t.diperbaruiPada)
+      .where(sql`${t.status} IN ('menunggu', 'berjalan')`),
+    check("pemeriksaan_panggilan_cek", sql`${t.jumlahPanggilan} BETWEEN 0 AND 12`),
+    check("pemeriksaan_revisi_cek", sql`${t.revisiRencana} BETWEEN 0 AND 1`),
+    // Kasus contoh tidak bisa diperiksa AI: pemeriksaan AI selalu milik sesi.
+    check("pemeriksaan_ai_sesi_cek", sql`${t.sumber} <> 'ai' OR ${t.sesiId} IS NOT NULL`),
+    // Pemeriksaan AI butuh persetujuan seller. Di migrasi 0002 dipasang NOT VALID agar 2 baris uji tahap 2
+    // tanpa persetujuan dibiarkan apa adanya; pengecualian 'gagal' membuat baris itu tetap bisa ditandai gagal.
+    check(
+      "pemeriksaan_ai_persetujuan_cek",
+      sql`${t.sumber} <> 'ai' OR ${t.status} = 'gagal' OR ${t.persetujuanAiPada} IS NOT NULL`,
+    ),
+    check(
+      "pemeriksaan_ai_selesai_cek",
+      sql`${t.sumber} <> 'ai' OR ${t.status} <> 'selesai' OR (${t.arahTemuan} IS NOT NULL AND ${t.modelFoto} IS NOT NULL)`,
+    ),
   ],
 );
 
@@ -229,6 +269,10 @@ export const langkahAgen = pgTable(
     /** Boleh NULL selama langkah belum selesai. */
     hasil: text("hasil"),
     status: statusLangkahEnum("status").notNull().default("menunggu"),
+    /** Nama alat (susun_rencana, ambil_pesanan, cari_kebijakan, periksa_foto, nilai_syarat). NULL untuk contoh. */
+    alat: text("alat"),
+    dimulaiPada: waktu("dimulai_pada"),
+    /** Waktu langkah selesai. */
     waktu: waktu("waktu"),
   },
   (t) => [
@@ -304,6 +348,141 @@ export const argumenBukti = pgTable(
     primaryKey({ name: "argumen_bukti_pk", columns: [t.argumenId, t.buktiId] }),
     index("argumen_bukti_bukti_idx").on(t.buktiId),
   ],
+);
+
+// ---------- Hasil pembacaan foto (tahap 3) ----------
+
+export const temuanFoto = pgTable(
+  "temuan_foto",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pemeriksaanId: uuid("pemeriksaan_id")
+      .notNull()
+      .references(() => pemeriksaan.id, { onDelete: "cascade" }),
+    buktiId: uuid("bukti_id")
+      .notNull()
+      .references(() => bukti.id, { onDelete: "cascade" }),
+    kualitas: kualitasFotoEnum("kualitas").notNull(),
+    terlihat: text("terlihat").notNull(),
+    tidakPasti: text("tidak_pasti").notNull(),
+  },
+  (t) => [
+    unique("temuan_foto_pemeriksaan_bukti_uq").on(t.pemeriksaanId, t.buktiId),
+    index("temuan_foto_bukti_idx").on(t.buktiId),
+  ],
+);
+
+export const perbandinganFoto = pgTable(
+  "perbandingan_foto",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pemeriksaanId: uuid("pemeriksaan_id")
+      .notNull()
+      .references(() => pemeriksaan.id, { onDelete: "cascade" }),
+    urutan: integer("urutan").notNull(),
+    jenis: jenisBandingEnum("jenis").notNull(),
+    hal: text("hal").notNull(),
+    hasil: hasilBandingEnum("hasil").notNull(),
+    buktiAwalId: uuid("bukti_awal_id").references(() => bukti.id, { onDelete: "cascade" }),
+    /** NULL boleh: perbandingan jumlah bisa memakai foto packing dan jumlah pesanan tanpa foto retur. */
+    buktiReturId: uuid("bukti_retur_id").references(() => bukti.id, { onDelete: "cascade" }),
+    keterangan: text("keterangan").notNull(),
+  },
+  (t) => [
+    unique("perbandingan_foto_pemeriksaan_urutan_uq").on(t.pemeriksaanId, t.urutan),
+    check("perbandingan_foto_bukti_cek", sql`${t.buktiAwalId} IS NOT NULL OR ${t.buktiReturId} IS NOT NULL`),
+    index("perbandingan_foto_bukti_awal_idx").on(t.buktiAwalId),
+    index("perbandingan_foto_bukti_retur_idx").on(t.buktiReturId),
+  ],
+);
+
+// ---------- Panggilan dan kuota model (tahap 3) ----------
+
+/** Satu baris per permintaan ke Google, termasuk coba ulang. Tanpa isi foto, chat, atau jawaban. */
+export const panggilanModel = pgTable(
+  "panggilan_model",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    pemeriksaanId: uuid("pemeriksaan_id")
+      .notNull()
+      .references(() => pemeriksaan.id, { onDelete: "cascade" }),
+    urutan: integer("urutan").notNull(),
+    peran: peranPanggilanEnum("peran").notNull(),
+    /** Model yang diminta. */
+    model: text("model").notNull(),
+    /** Model yang dilaporkan Google; NULL jika tidak ada jawaban. */
+    modelDipakai: text("model_dipakai"),
+    /** NULL jika berhasil. Contoh: 429, 503, batas_waktu, jaringan. */
+    galat: text("galat"),
+    lamaMs: integer("lama_ms").notNull(),
+    tokenMasuk: integer("token_masuk").notNull().default(0),
+    tokenKeluar: integer("token_keluar").notNull().default(0),
+    tokenPikir: integer("token_pikir").notNull().default(0),
+    dibuatPada: dibuatPada(),
+  },
+  (t) => [
+    unique("panggilan_model_pemeriksaan_urutan_uq").on(t.pemeriksaanId, t.urutan),
+    check("panggilan_model_urutan_cek", sql`${t.urutan} BETWEEN 1 AND 12`),
+    check(
+      "panggilan_model_angka_cek",
+      sql`${t.lamaMs} >= 0 AND ${t.tokenMasuk} >= 0 AND ${t.tokenKeluar} >= 0 AND ${t.tokenPikir} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * Pemakaian harian per model, ditambah secara atomik (INSERT ... ON CONFLICT DO UPDATE ... WHERE jumlah < batas).
+ * tanggal = tanggal di zona America/Los_Angeles, mengikuti waktu reset kuota Google (tengah malam Pasifik).
+ */
+export const pemakaianModelHarian = pgTable(
+  "pemakaian_model_harian",
+  {
+    model: text("model").notNull(),
+    tanggal: date("tanggal", { mode: "string" }).notNull(),
+    jumlahPermintaan: integer("jumlah_permintaan").notNull().default(0),
+    diperbaruiPada: waktu("diperbarui_pada").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "pemakaian_model_harian_pk", columns: [t.model, t.tanggal] }),
+    check("pemakaian_model_harian_cek", sql`${t.jumlahPermintaan} >= 0`),
+  ],
+);
+
+/** Pembatas permintaan per menit untuk semua pengunjung: satu baris per model, jendela tetap 60 detik. */
+export const pembatasModelMenit = pgTable(
+  "pembatas_model_menit",
+  {
+    model: text("model").primaryKey(),
+    jendelaMulai: waktu("jendela_mulai").notNull(),
+    jumlah: integer("jumlah").notNull().default(0),
+  },
+  (t) => [check("pembatas_model_menit_cek", sql`${t.jumlah} >= 0`)],
+);
+
+/** Jumlah pemeriksaan AI yang dimulai per sesi per tanggal Pasifik. Batas 3. */
+export const kuotaPemeriksaanSesi = pgTable(
+  "kuota_pemeriksaan_sesi",
+  {
+    sesiId: uuid("sesi_id")
+      .notNull()
+      .references(() => sesi.id, { onDelete: "cascade" }),
+    tanggal: date("tanggal", { mode: "string" }).notNull(),
+    jumlah: integer("jumlah").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: "kuota_pemeriksaan_sesi_pk", columns: [t.sesiId, t.tanggal] }),
+    check("kuota_pemeriksaan_sesi_cek", sql`${t.jumlah} >= 0`),
+  ],
+);
+
+/** Jumlah pemeriksaan AI yang dimulai oleh semua pengunjung per tanggal Pasifik. Batas dapat diatur (50). */
+export const kuotaPemeriksaanGlobal = pgTable(
+  "kuota_pemeriksaan_global",
+  {
+    tanggal: date("tanggal", { mode: "string" }).primaryKey(),
+    jumlah: integer("jumlah").notNull().default(0),
+  },
+  (t) => [check("kuota_pemeriksaan_global_cek", sql`${t.jumlah} >= 0`)],
 );
 
 // ---------- Keputusan seller (hanya ditambah) ----------

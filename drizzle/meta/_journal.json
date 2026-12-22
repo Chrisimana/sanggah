@@ -15,6 +15,13 @@
       "when": 1797914433455,
       "tag": "0001_log_hanya_tambah",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797932040970,
+      "tag": "0002_agen_foto_kuota",
+      "breakpoints": true
     }
   ]
 }

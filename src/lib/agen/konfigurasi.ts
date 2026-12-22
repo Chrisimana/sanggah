@@ -1,0 +1,107 @@
+/**
+ * Konfigurasi agen dan kuota layanan AI. Tanpa rahasia: kunci API dibaca terpisah di server.
+ * Angka bisa diubah lewat variabel lingkungan; nilai bawaan mengikuti keputusan pemilik proyek.
+ */
+
+/** Batas permintaan harian per model, di bawah kuota gratis Google (hydrogen 20, flash-lite 500). */
+export const BATAS_HARIAN_MODEL: Record<string, number> = {
+  "gemini-3.5-flash-lite": 450,
+  "gemini-4-hydrogen": 18,
+  "gemini-3.8-flash": 18,
+};
+/** Model lain yang belum dikenal memakai batas paling ketat. */
+export const BATAS_HARIAN_BAWAAN = 18;
+
+/** Batas permintaan per menit untuk semua pengunjung, per model. */
+export const BATAS_MENIT_MODEL: Record<string, number> = {
+  "gemini-3.5-flash-lite": 15,
+  "gemini-4-hydrogen": 5,
+  "gemini-3.8-flash": 5,
+};
+export const BATAS_MENIT_BAWAAN = 5;
+
+/**
+ * Batas harian model. Bisa diperketat lewat AI_BATAS_HARIAN, misalnya "gemini-4-hydrogen=16,gemini-3.5-flash-lite=400".
+ * Nilai dari variabel lingkungan tidak bisa melebihi batas bawaan.
+ */
+export function batasHarian(model: string, env: Record<string, string | undefined> = process.env): number {
+  const bawaan = BATAS_HARIAN_MODEL[model] ?? BATAS_HARIAN_BAWAAN;
+  for (const bagian of (env.AI_BATAS_HARIAN ?? "").split(",")) {
+    const [nama, angka] = bagian.split("=").map((x) => x.trim());
+    const n = Number(angka);
+    if (nama === model && Number.isInteger(n) && n >= 0) return Math.min(n, bawaan);
+  }
+  return bawaan;
+}
+export const batasMenit = (model: string) => BATAS_MENIT_MODEL[model] ?? BATAS_MENIT_BAWAAN;
+
+export interface KonfigurasiAgen {
+  modelAgen: string;
+  modelFoto: string;
+  /** Hanya model yang lulus uji pembacaan foto. NULL jika tidak ada. */
+  modelFotoCadangan: string | null;
+  /** Semua permintaan ke Google per pemeriksaan, termasuk coba ulang. */
+  maksPanggilan: number;
+  batasWaktuTotalMs: number;
+  batasWaktuPermintaanMs: number;
+  /** Jeda sebelum coba ulang ke-1 dan ke-2 untuk 429, 500, 503, 504. */
+  jedaCobaUlangMs: number[];
+  /** Paling lama menunggu giliran per menit sebelum gagal. */
+  maksTungguGiliranMs: number;
+}
+
+export const STATUS_COBA_ULANG: ReadonlySet<number> = new Set([429, 500, 503, 504]);
+
+/** Batas jumlah_panggilan di database (CHECK 0..12) memberi ruang untuk tahap 4. */
+export const MAKS_PANGGILAN_DB = 12;
+
+function angka(nilai: string | undefined, bawaan: number, min: number, maks: number) {
+  const n = Number(nilai);
+  return Number.isInteger(n) && n >= min && n <= maks ? n : bawaan;
+}
+
+export function konfigurasiDariEnv(env: Record<string, string | undefined>): KonfigurasiAgen {
+  return {
+    modelAgen: env.GEMINI_MODEL_AGEN || "gemini-3.5-flash-lite",
+    modelFoto: env.GEMINI_MODEL_FOTO || "gemini-4-hydrogen",
+    modelFotoCadangan: env.GEMINI_MODEL_FOTO_CADANGAN?.trim() || null,
+    maksPanggilan: angka(env.AI_MAKS_PANGGILAN, 6, 1, MAKS_PANGGILAN_DB),
+    batasWaktuTotalMs: 240_000,
+    batasWaktuPermintaanMs: 90_000,
+    jedaCobaUlangMs: [5_000, 15_000],
+    maksTungguGiliranMs: 60_000,
+  };
+}
+
+/** Batas pemeriksaan AI yang dimulai per hari (tanggal Pasifik). */
+export function batasPemeriksaanDariEnv(env: Record<string, string | undefined>) {
+  return {
+    perSesi: angka(env.AI_BATAS_PEMERIKSAAN_SESI, 2, 0, 100),
+    global: angka(env.AI_BATAS_PEMERIKSAAN_GLOBAL, 50, 0, 10_000),
+  };
+}
+
+/**
+ * Waktu kuota harian Google direset: tengah malam waktu Pasifik berikutnya.
+ * Dipakai untuk perkiraan "tersedia kembali" dalam WIB.
+ */
+export function waktuResetKuota(sekarang: Date = new Date()): Date {
+  const tanggal = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(sekarang);
+  const [y, m, d] = tanggal.split("-").map(Number);
+  const jamPasifik = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hour: "numeric",
+    hourCycle: "h23",
+  });
+  // Tengah malam Pasifik = 07:00 UTC (PDT) atau 08:00 UTC (PST).
+  for (const jamUtc of [7, 8]) {
+    const calon = new Date(Date.UTC(y, m - 1, d + 1, jamUtc));
+    if (Number(jamPasifik.format(calon)) === 0) return calon;
+  }
+  return new Date(Date.UTC(y, m - 1, d + 1, 8));
+}

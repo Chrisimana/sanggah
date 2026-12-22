@@ -13,6 +13,9 @@ const global_ = globalThis as unknown as { __sanggahPool?: Pool; __sanggahDb?: D
 
 export function buatDb(url: string): { db: Db; pool: Pool } {
   const pool = new Pool({ connectionString: url, max: 5 });
+  // Koneksi menganggur yang terputus memicu event "error" pada pool. Tanpa penangan, Node menjadikannya
+  // uncaughtException. Pool akan membuka koneksi baru saat dibutuhkan.
+  pool.on("error", (e: Error) => console.warn(`[sanggah] koneksi database menganggur terputus: ${e.name}`));
   return { pool, db: drizzle({ client: pool, schema }) };
 }
 

@@ -1,0 +1,315 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  LABEL_ARAH_TEMUAN,
+  LABEL_HASIL_BANDING,
+  LABEL_JENIS_BANDING,
+  LABEL_KUALITAS_FOTO,
+  PESAN_MENUNGGU_GILIRAN,
+  PESAN_SIBUK_AI,
+  pesanGagalAi,
+  TEKS_PERSETUJUAN_AI,
+} from "@/lib/pesan-ai";
+import type { Kasus, LangkahAgen, Pemeriksaan } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { DaftarChip } from "./chip-bukti";
+
+// ---------- Tombol periksa ----------
+
+export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean }) {
+  const router = useRouter();
+  const idSetuju = useId();
+  const [setuju, setSetuju] = useState(false);
+  const [sedang, setSedang] = useState(false);
+  const [pesan, setPesan] = useState<string | null>(null);
+  const jumlahFoto = kasus.bukti.filter((b) => b.url).length;
+  const bisa = jumlahFoto > 0 && setuju && !sedang;
+
+  async function periksa() {
+    setSedang(true);
+    setPesan(null);
+    try {
+      const r = await fetch(`/api/kasus/${kasus.uuid}/periksa`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ persetujuan: true }),
+      });
+      const isi = (await r.json().catch(() => null)) as { ok?: boolean; pesan?: string } | null;
+      if (!r.ok || !isi?.ok) {
+        setPesan(isi?.pesan ?? "Pemeriksaan belum bisa dimulai. Coba lagi.");
+        setSedang(false);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setPesan("Server tidak bisa dihubungi. Coba lagi.");
+      setSedang(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="judul-periksa" className="border-l-4 border-tinta pl-4">
+      <h3 id="judul-periksa" className="text-sedang">{ulang ? "Periksa ulang dengan AI" : "Periksa bukti dengan AI"}</h3>
+      <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
+        Agen membaca foto unggahan, mencocokkan syarat bukti Shopee, lalu memberi penilaian. Keputusan tetap di tangan Anda.
+        Batas 2 pemeriksaan AI per hari.
+      </p>
+      <label htmlFor={idSetuju} className="mt-3 flex max-w-[var(--container-baca)] items-start gap-2 text-kecil">
+        <input
+          id={idSetuju}
+          type="checkbox"
+          checked={setuju}
+          onChange={(e) => setSetuju(e.target.checked)}
+          className="mt-0.5 size-4 shrink-0 accent-tinta"
+        />
+        <span>{TEKS_PERSETUJUAN_AI}</span>
+      </label>
+      <Button className="mt-3" disabled={!bisa} onClick={periksa} aria-describedby={`${idSetuju}-ket`}>
+        {sedang ? "Memulai…" : "Periksa bukti"}
+      </Button>
+      <p id={`${idSetuju}-ket`} className="mt-2 text-kecil text-tinta-lembut">
+        {jumlahFoto === 0
+          ? "Unggah minimal satu foto bukti dulu."
+          : !setuju
+            ? "Centang persetujuan di atas untuk mengaktifkan tombol."
+            : `${jumlahFoto} foto akan diperiksa.`}
+      </p>
+      <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
+        {pesan}
+      </p>
+    </section>
+  );
+}
+
+// ---------- Daftar langkah ----------
+
+const LABEL_LANGKAH: Record<string, LangkahAgen["status"]> = {
+  menunggu: "Menunggu",
+  berjalan: "Berjalan",
+  selesai: "Selesai",
+  menunggu_seller: "Menunggu seller",
+  gagal: "Gagal",
+};
+
+export function DaftarLangkah({ langkah, selesai }: { langkah: LangkahAgen[]; selesai: boolean }) {
+  if (langkah.length === 0) return <p className="mt-2 text-kecil text-tinta-lembut">Belum ada langkah yang tercatat.</p>;
+  return (
+    <ol className="mt-2">
+      {langkah.map((l) => {
+        // Langkah rencana yang tidak pernah dijalankan pada pemeriksaan yang sudah berakhir.
+        const status = selesai && l.status === "Menunggu" ? "Tidak dijalankan" : l.status;
+        return (
+          <li key={l.urutan} className="grid grid-cols-[1.75rem_1fr] gap-x-2 border-t border-garis py-2 first:border-t-0">
+            <span className="cap angka text-sedang leading-6 text-tinta-lembut">{l.urutan}</span>
+            <div>
+              <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-bold">{l.judul}</span>
+                <span
+                  className={cn(
+                    "text-kecil",
+                    status === "Berjalan" && "font-bold text-tinta",
+                    status === "Gagal" && "font-bold text-lemah",
+                    (status === "Selesai" || status === "Menunggu" || status === "Tidak dijalankan") && "text-tinta-lembut",
+                  )}
+                >
+                  {status}
+                </span>
+              </p>
+              {l.hasil && <p className="text-kecil text-tinta-lembut">{l.hasil}</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// ---------- Progres (polling) ----------
+
+interface StatusPolling {
+  status: "menunggu" | "berjalan" | "selesai" | "gagal";
+  sibuk: boolean;
+  langkah: { urutan: number; judul: string; hasil: string | null; status: string }[];
+}
+
+export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeriksaan }) {
+  const router = useRouter();
+  const [data, setData] = useState<StatusPolling>({
+    status: awal.status === "Berjalan" ? "berjalan" : "menunggu",
+    sibuk: false,
+    langkah: awal.rencana.map((l) => ({ urutan: l.urutan, judul: l.judul, hasil: l.hasil, status: l.status.toLowerCase() })),
+  });
+  const [putus, setPutus] = useState(false);
+
+  useEffect(() => {
+    let aktif = true;
+    let t: ReturnType<typeof setTimeout>;
+    async function tarik() {
+      try {
+        const r = await fetch(`/api/kasus/${kasus.uuid}/periksa`, { cache: "no-store" });
+        const isi = (await r.json()) as ({ ok: boolean } & StatusPolling) | null;
+        if (!aktif) return;
+        if (r.ok && isi?.ok) {
+          setPutus(false);
+          setData(isi);
+          if (isi.status === "selesai" || isi.status === "gagal") {
+            router.refresh();
+            return;
+          }
+        } else setPutus(true);
+      } catch {
+        if (aktif) setPutus(true);
+      }
+      if (aktif) t = setTimeout(tarik, 2_000);
+    }
+    t = setTimeout(tarik, 1_000);
+    return () => {
+      aktif = false;
+      clearTimeout(t);
+    };
+  }, [kasus.uuid, router]);
+
+  const langkah: LangkahAgen[] = data.langkah.map((l) => ({
+    urutan: l.urutan,
+    judul: l.judul,
+    hasil: l.hasil,
+    status: LABEL_LANGKAH[l.status] ?? "Menunggu",
+    waktu: null,
+  }));
+
+  return (
+    <section aria-labelledby="judul-progres" aria-busy="true">
+      <h3 id="judul-progres" className="text-sedang">Pemeriksaan AI berjalan</h3>
+      <p role="status" aria-live="polite" className="mt-1 text-kecil font-bold">
+        {data.status === "menunggu" ? PESAN_MENUNGGU_GILIRAN : data.sibuk ? PESAN_SIBUK_AI : "Agen sedang bekerja. Halaman ini diperbarui sendiri."}
+      </p>
+      {putus && <p className="mt-1 text-kecil text-perlu">Status belum bisa dimuat. Mencoba lagi…</p>}
+      <DaftarLangkah langkah={langkah} selesai={false} />
+      <p className="mt-2 text-kecil text-tinta-lembut">Biasanya selesai dalam 1 sampai 2 menit, paling lama 4 menit.</p>
+    </section>
+  );
+}
+
+// ---------- Hasil AI ----------
+
+export function KeteranganAi({ p }: { p: Pemeriksaan }) {
+  const model = [p.modelFoto && `foto: ${p.modelFoto}`, p.model && `koordinasi: ${p.model}`].filter(Boolean).join(", ");
+  return (
+    <p className="border-l-4 border-penanda bg-penanda-muda px-3 py-2 text-kecil">
+      <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari
+      data simulasi Anda. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
+    </p>
+  );
+}
+
+export function HasilFotoAi({ p }: { p: Pemeriksaan }) {
+  return (
+    <>
+      {p.arah && (
+        <section aria-labelledby="judul-arah">
+          <h3 id="judul-arah" className="text-sedang">Arah temuan</h3>
+          <p className="mt-1 font-bold">{LABEL_ARAH_TEMUAN[p.arah]}</p>
+          <p className="mt-1 text-kecil text-tinta-lembut">
+            Dihitung sistem dari perbandingan foto di bawah, terhadap alasan banding Anda.
+          </p>
+        </section>
+      )}
+
+      {p.temuanFoto.length > 0 && (
+        <section aria-labelledby="judul-temuan">
+          <h3 id="judul-temuan" className="text-sedang">Yang terbaca dari foto</h3>
+          <ul className="mt-2 border-y border-garis">
+            {p.temuanFoto.map((t) => (
+              <li key={t.bukti} className="grid gap-1 border-t border-garis px-1 py-2.5 first:border-t-0">
+                <p className="flex flex-wrap items-center gap-2">
+                  <DaftarChip ids={[t.bukti]} />
+                  <span className={cn("text-kecil font-bold", t.kualitas !== "jelas" && "text-perlu")}>
+                    {LABEL_KUALITAS_FOTO[t.kualitas]}
+                  </span>
+                </p>
+                <p className="text-kecil">Terlihat: {t.terlihat}</p>
+                <p className="text-kecil text-tinta-lembut">Belum pasti: {t.tidakPasti}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {p.perbandingan.length > 0 && (
+        <section aria-labelledby="judul-banding">
+          <h3 id="judul-banding" className="text-sedang">Perbandingan foto</h3>
+          <p className="mt-1 text-kecil text-tinta-lembut">
+            Sama, berbeda, atau tidak pasti dihitung sistem dari pengamatan AI. Hanya yang terlihat di foto yang dibandingkan.
+          </p>
+          <ul className="mt-2 border-y border-garis">
+            {p.perbandingan.map((c, i) => (
+              <li key={i} className="grid gap-1 border-t border-garis px-1 py-2.5 first:border-t-0 sm:grid-cols-[1fr_auto]">
+                <div>
+                  <p className="font-bold">
+                    {LABEL_JENIS_BANDING[c.jenis]}: {c.hal}
+                  </p>
+                  <p className="text-kecil text-tinta-lembut">{c.keterangan}</p>
+                </div>
+                <div className="flex items-center gap-2 sm:justify-end">
+                  <DaftarChip ids={[c.buktiAwal, c.buktiRetur].filter((x): x is NonNullable<typeof x> => !!x)} />
+                  <span
+                    className={cn(
+                      "text-kecil font-bold",
+                      c.hasil === "berbeda" && "text-tinta",
+                      c.hasil === "tidak_pasti" && "text-perlu",
+                      c.hasil === "sama" && "text-tinta-lembut",
+                    )}
+                  >
+                    {LABEL_HASIL_BANDING[c.hasil]}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {p.fotoTambahan.length > 0 && (
+        <section aria-labelledby="judul-tambahan">
+          <h3 id="judul-tambahan" className="text-sedang">Usulan foto tambahan</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-kecil">
+            {p.fotoTambahan.map((f, i) => (
+              <li key={i}>{f.permintaan}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function PesanGagal({ p }: { p: Pemeriksaan }) {
+  return (
+    <section aria-labelledby="judul-gagal" className="border-l-4 border-lemah bg-lemah-muda px-3 py-2">
+      <h3 id="judul-gagal" className="text-sedang">Pemeriksaan gagal</h3>
+      <p className="mt-1 text-kecil">{pesanGagalAi(p.kodeGalat)}</p>
+      <p className="mt-1 text-kecil text-tinta-lembut">Tidak ada hasil yang ditampilkan dari pemeriksaan ini.</p>
+    </section>
+  );
+}
+
+export function ArgumenBelumTersedia() {
+  return (
+    <section aria-labelledby="judul-argumen">
+      <h3 id="judul-argumen" className="text-sedang">Argumen dan bantahan</h3>
+      <dl className="mt-2 grid gap-2 text-kecil sm:grid-cols-2">
+        <div className="border border-dashed border-garis-tegas p-3">
+          <dt className="font-bold">Pembela</dt>
+          <dd className="text-tinta-lembut">Belum tersedia</dd>
+        </div>
+        <div className="border border-dashed border-garis-tegas p-3">
+          <dt className="font-bold">Penguji</dt>
+          <dd className="text-tinta-lembut">Belum tersedia</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}

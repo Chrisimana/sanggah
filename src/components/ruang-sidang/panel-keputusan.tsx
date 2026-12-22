@@ -32,6 +32,12 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
   const idCatatan = useId();
 
   if (!p || p.status !== "Selesai" || !p.kekuatan) {
+    const statusTeks =
+      p?.status === "Berjalan" || p?.status === "Menunggu"
+        ? "Pemeriksaan berjalan"
+        : p?.status === "Gagal"
+          ? "Pemeriksaan gagal"
+          : "Menunggu pemeriksaan";
     return (
       <div className="space-y-[var(--spacing-blok)]">
         <section aria-labelledby="judul-kekuatan">
@@ -41,7 +47,7 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
         <section aria-labelledby="judul-putusan" className="border-t-4 border-tinta pt-4">
           <h3 id="judul-putusan" className="text-sedang">Keputusan Anda</h3>
           <p className="mt-1">
-            Keputusan bisa diambil setelah ada hasil pemeriksaan. Status kasus ini: <strong>Menunggu pemeriksaan</strong>.
+            Tombol aktif setelah pemeriksaan selesai. Status kasus ini: <strong>{statusTeks}</strong>.
           </p>
           <div className="mt-3 grid gap-2" aria-hidden>
             {["Setujui", "Ubah", "Tolak"].map((t) => (
@@ -76,7 +82,7 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
       <section aria-labelledby="judul-kekuatan">
         <h3 id="judul-kekuatan" className="text-sedang">Kekuatan kasus</h3>
         <p className="text-kecil text-tinta-lembut">
-          Penilaian agen{p.sumber === "simulasi" ? " (simulasi)" : ""}
+          Penilaian agen{p.sumber === "simulasi" ? " (simulasi)" : " (AI). Kekuatan dihitung sistem dari arah temuan dan syarat bukti."}
         </p>
         <div className="mt-3">
           <SkalaKekuatan kekuatan={p.kekuatan} />

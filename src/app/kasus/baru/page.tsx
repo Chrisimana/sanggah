@@ -13,8 +13,8 @@ export default async function HalamanKasusBaru() {
     <div className="mx-auto max-w-[64rem] px-[var(--spacing-halaman)] py-8">
       <h1 className="text-judul">Kasus baru</h1>
       <p className="mt-2 max-w-[var(--container-baca)] text-tinta-lembut">
-        Isi data pesanan, lalu tambahkan foto bukti. Kasus dan fotonya tersimpan selama 24 jam lalu kedaluwarsa. Pemeriksaan
-        agen belum tersedia di tahap ini.
+        Isi data pesanan, lalu tambahkan foto bukti. Kasus dan fotonya tersimpan selama 24 jam lalu kedaluwarsa. Setelah foto
+        terunggah, Anda bisa meminta agen AI memeriksa bukti di ruang sidang.
       </p>
       <FormulirKasus sisaKuota={sisaKuota} />
     </div>

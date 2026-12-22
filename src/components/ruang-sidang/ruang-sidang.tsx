@@ -62,6 +62,11 @@ export function RuangSidang({
         tambah(b, { label: `syarat "${namaSyarat(kasus.kategori, s.idSyarat)}"`, target: `syarat-${s.idSyarat}` });
       }
     }
+    for (const c of p.perbandingan) {
+      for (const b of [c.buktiAwal, c.buktiRetur]) {
+        if (b) tambah(b, { label: `perbandingan "${c.hal}"`, target: "judul-banding" });
+      }
+    }
     for (const a of p.argumen) {
       for (const b of a.bukti) {
         tambah(b, {

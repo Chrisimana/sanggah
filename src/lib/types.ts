@@ -121,6 +121,27 @@ export interface DataPesanan {
 
 export type StatusPemeriksaan = "Menunggu" | "Berjalan" | "Selesai" | "Gagal";
 
+/** Arah temuan terhadap alasan banding seller. Dihitung kode, bukan dipilih model. */
+export type ArahTemuan = "mendukung" | "bertentangan" | "belum_pasti";
+
+/** Pembacaan satu foto oleh layanan AI. */
+export interface TemuanFoto {
+  bukti: IdBukti;
+  kualitas: "jelas" | "kurang_jelas" | "tidak_terbaca";
+  terlihat: string;
+  tidakPasti: string;
+}
+
+/** Perbandingan foto awal dan foto retur (atau jumlah pesanan). Hasil dihitung kode. */
+export interface PerbandinganFotoTampil {
+  jenis: "kelengkapan" | "jumlah" | "kondisi";
+  hal: string;
+  hasil: "sama" | "berbeda" | "tidak_pasti";
+  buktiAwal: IdBukti | null;
+  buktiRetur: IdBukti | null;
+  keterangan: string;
+}
+
 /** Satu hasil pemeriksaan agen. Kasus bisa punya banyak; yang lama tidak ditimpa. */
 export interface Pemeriksaan {
   id: string;
@@ -133,6 +154,14 @@ export interface Pemeriksaan {
   alasan: string | null;
   buktiKurang: string[];
   selesaiPada: string | null;
+  /** Hanya pemeriksaan AI; kosong atau null untuk hasil simulasi. */
+  kodeGalat: string | null;
+  arah: ArahTemuan | null;
+  model: string | null;
+  modelFoto: string | null;
+  temuanFoto: TemuanFoto[];
+  perbandingan: PerbandinganFotoTampil[];
+  fotoTambahan: { permintaan: string; terkait: string }[];
 }
 
 /** Kasus seperti yang dilihat satu pengunjung (hasil query dengan pemeriksaan kepemilikan). */

@@ -12,12 +12,14 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx scripts/db-seed.mts",
     "storage:cors": "tsx scripts/storage-cors.mts",
-    "db:bersihkan": "tsx scripts/db-bersihkan.mts"
+    "db:bersihkan": "tsx scripts/db-bersihkan.mts",
+    "test": "tsx --test tests/*.test.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1195.0",
     "@aws-sdk/s3-request-presigner": "^3.1195.0",
     "@base-ui/react": "^1.10.0",
+    "@google/genai": "3.12.0",
     "@neondatabase/serverless": "^1.2.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

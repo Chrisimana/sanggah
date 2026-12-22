@@ -63,6 +63,33 @@ export const ATURAN_SHOPEE: Record<KategoriRetur, AturanKategori> = {
 
 export const DAFTAR_KATEGORI: AturanKategori[] = Object.values(ATURAN_SHOPEE);
 
+/**
+ * Teks arah temuan per kategori. Arah dinilai terhadap alasan banding SELLER, bukan klaim pembeli,
+ * dan DIHITUNG KODE dari perbandingan foto (lihat src/lib/agen/arah.ts).
+ * Ini pedoman penilaian Sanggah, bukan aturan Shopee.
+ */
+export interface PedomanArah {
+  mendukung: string;
+  bertentangan: string;
+}
+
+export const PEDOMAN_ARAH: Record<KategoriRetur, PedomanArah> = {
+  "tidak-lengkap": {
+    mendukung: "Ada bagian atau jumlah barang yang tidak terlihat di foto retur.",
+    bertentangan: "Barang retur terlihat lengkap dibanding foto awal.",
+  },
+  "berbeda-dipakai": {
+    mendukung: "Ada perbedaan kondisi antara foto awal dan foto retur.",
+    bertentangan: "Kondisi barang retur terlihat sama dengan foto awal.",
+  },
+  "jumlah-dana-salah": {
+    mendukung: "Jumlah di foto packing sesuai pesanan.",
+    bertentangan: "Jumlah di foto packing kurang dari pesanan.",
+  },
+};
+
+export const PEDOMAN_BELUM_PASTI = "Foto belum cukup untuk menilai alasan banding.";
+
 /** Penjelasan untuk tanda "perlu dicek ulang". */
 export const CATATAN_PERLU_DICEK_ULANG =
   "Periksa kembali halaman sumber sebelum mengajukan banding.";

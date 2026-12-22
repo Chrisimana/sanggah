@@ -21,6 +21,7 @@ import type {
   StatusKasus,
   SyaratBukti,
 } from "@/lib/types";
+import { tandaiMacet } from "./macet";
 import { urlBaca } from "./storage";
 
 /**
@@ -191,6 +192,7 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
   if (alamat.length > 64) return null;
   const k = await cariBarisKasus(sesiId, alamat);
   if (!k) return null;
+  if (!k.contoh && sesiId) await tandaiMacet(k.id);
   const db = ambilDb();
 
   const [barisBukti, chat, slot, periksaMap] = await Promise.all([
@@ -211,7 +213,8 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
   let kep: Keputusan | null = null;
 
   if (p) {
-    const [langkah, syarat, syaratBukti, argumen, argumenBukti, kepMap] = await Promise.all([
+    const ai = p.sumber === "ai";
+    const [langkah, syarat, syaratBukti, argumen, argumenBukti, kepMap, temuan, banding] = await Promise.all([
       db.select().from(schema.langkahAgen).where(eq(schema.langkahAgen.pemeriksaanId, p.id)).orderBy(asc(schema.langkahAgen.urutan)),
       db.select().from(schema.hasilSyarat).where(eq(schema.hasilSyarat.pemeriksaanId, p.id)),
       db
@@ -227,7 +230,12 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
         .where(eq(schema.argumen.pemeriksaanId, p.id))
         .orderBy(asc(schema.argumenBukti.urutan)),
       keputusanAktif(sesiId, [p.id]),
+      ai ? db.select().from(schema.temuanFoto).where(eq(schema.temuanFoto.pemeriksaanId, p.id)) : Promise.resolve([]),
+      ai
+        ? db.select().from(schema.perbandinganFoto).where(eq(schema.perbandinganFoto.pemeriksaanId, p.id)).orderBy(asc(schema.perbandinganFoto.urutan))
+        : Promise.resolve([]),
     ]);
+    const kode1 = (id: string | null) => (id ? (kodeBukti.get(id) ?? null) : null);
     const kodeUntuk = (ids: string[]) => ids.map((id) => kodeBukti.get(id)).filter((x): x is IdBukti => !!x);
     hasil = {
       id: p.id,
@@ -260,6 +268,23 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
       alasan: p.alasan,
       buktiKurang: p.buktiKurang,
       selesaiPada: iso(p.selesaiPada),
+      kodeGalat: p.kodeGalat,
+      arah: p.arahTemuan,
+      model: p.model,
+      modelFoto: p.modelFoto,
+      temuanFoto: temuan
+        .map((t) => ({ bukti: kode1(t.buktiId), kualitas: t.kualitas, terlihat: t.terlihat, tidakPasti: t.tidakPasti }))
+        .filter((t): t is Pemeriksaan["temuanFoto"][number] => t.bukti !== null)
+        .sort((a, b) => Number(a.bukti.slice(1)) - Number(b.bukti.slice(1))),
+      perbandingan: banding.map((c) => ({
+        jenis: c.jenis,
+        hal: c.hal,
+        hasil: c.hasil,
+        buktiAwal: kode1(c.buktiAwalId),
+        buktiRetur: kode1(c.buktiReturId),
+        keterangan: c.keterangan,
+      })),
+      fotoTambahan: fotoTambahanDari(p.pengamatanFoto),
     };
     kep = kepMap.get(p.id) ?? null;
   }
@@ -291,6 +316,15 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
     kedaluwarsaPada: iso(k.kedaluwarsaPada),
     slotFotoTersisa: k.contoh ? 0 : Math.max(0, MAKS_FOTO - (slot[0]?.n ?? 0)),
   };
+}
+
+/** Usulan foto tambahan dari pengamatan foto yang tersimpan (sudah divalidasi Zod sebelum disimpan). */
+function fotoTambahanDari(pengamatan: unknown): { permintaan: string; terkait: string }[] {
+  const daftar = (pengamatan as { foto_tambahan?: unknown } | null)?.foto_tambahan;
+  if (!Array.isArray(daftar)) return [];
+  return daftar
+    .filter((x): x is { permintaan: string; terkait: string } => typeof x?.permintaan === "string" && typeof x?.terkait === "string")
+    .slice(0, 6);
 }
 
 export async function riwayatUntuk(sesiId: string | null): Promise<CatatanRiwayat[]> {
