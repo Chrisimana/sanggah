@@ -42,18 +42,77 @@ function BlokArgumen({ a }: { a: Argumen }) {
   );
 }
 
+function SumberAturan() {
+  return (
+    <>
+      Sumber:{" "}
+      <a href={SUMBER_ATURAN.url} target="_blank" rel="noreferrer" className="underline">
+        seller.shopee.co.id/edu/article/24725
+      </a>
+      , per {SUMBER_ATURAN.tanggalTeks}.
+    </>
+  );
+}
+
+/** Kasus tanpa hasil pemeriksaan: tampilkan syarat yang akan dicek, tanpa hasil karangan. */
+function BelumDiperiksa({ kasus }: { kasus: Kasus }) {
+  const aturan = ATURAN_SHOPEE[kasus.kategori];
+  const p = kasus.pemeriksaan;
+  const judul =
+    p?.status === "Berjalan" ? "Pemeriksaan berjalan" : p?.status === "Gagal" ? "Pemeriksaan gagal" : "Menunggu pemeriksaan";
+  return (
+    <div className="space-y-[var(--spacing-blok)]">
+      <section aria-labelledby="judul-menunggu" className="border-l-4 border-tinta pl-4">
+        <h3 id="judul-menunggu" className="text-sedang">{judul}</h3>
+        <p className="mt-1 max-w-[var(--container-baca)]">
+          {p?.status === "Gagal"
+            ? "Pemeriksaan terakhir gagal. Belum ada hasil yang bisa dipakai."
+            : "Agen belum memeriksa kasus ini. Di tahap ini pemeriksaan agen belum tersedia, jadi tidak ada hasil yang ditampilkan."}
+        </p>
+      </section>
+      <section aria-labelledby="judul-syarat-tunggu">
+        <h3 id="judul-syarat-tunggu" className="text-sedang">Syarat bukti yang akan dicek</h3>
+        <p className="mt-1 font-bold">{aturan.judul}</p>
+        {aturan.perluDicekUlang && (
+          <p className="mt-2 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
+            <strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}
+          </p>
+        )}
+        <ul className="mt-3 border-y border-garis">
+          {aturan.syarat.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-garis px-1 py-2.5 first:border-t-0">
+              <span className="font-bold">{s.nama}</span>
+              <span className="text-kecil text-tinta-lembut">Belum diperiksa</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-kecil text-tinta-lembut">
+          {CATATAN_FOTO_PACKING} <SumberAturan />
+        </p>
+      </section>
+    </div>
+  );
+}
+
 export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
   const { terpilih } = useSorot();
+  const p = kasus.pemeriksaan;
+  if (!p || p.status !== "Selesai") return <BelumDiperiksa kasus={kasus} />;
   const aturan = ATURAN_SHOPEE[kasus.kategori];
   const adaPendukung = kasus.bukti.some((b) => b.peran === "pendukung");
-  const idArg = [...new Set(kasus.argumen.map((a) => a.id))];
+  const idArg = [...new Set(p.argumen.map((a) => a.id))];
 
   return (
     <div className="space-y-[var(--spacing-blok)]">
+      {p.sumber === "simulasi" && (
+        <p className="text-kecil text-tinta-lembut">
+          Hasil pemeriksaan ini simulasi contoh, bukan keluaran AI.
+        </p>
+      )}
       <section aria-labelledby="judul-rencana">
         <h3 id="judul-rencana" className="text-sedang">Rencana agen</h3>
         <ol className="mt-2">
-          {kasus.rencana.map((l) => (
+          {p.rencana.map((l) => (
             <li key={l.urutan} className="grid grid-cols-[1.75rem_1fr] gap-x-2 border-t border-garis py-2 first:border-t-0">
               <span className="cap angka text-sedang leading-6 text-tinta-lembut">{l.urutan}</span>
               <div>
@@ -63,7 +122,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
                     {l.status}
                   </span>
                 </p>
-                <p className="text-kecil text-tinta-lembut">{l.hasil}</p>
+                {l.hasil && <p className="text-kecil text-tinta-lembut">{l.hasil}</p>}
               </div>
             </li>
           ))}
@@ -79,7 +138,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
           </p>
         )}
         <ul className="mt-3 border-y border-garis">
-          {kasus.syarat.map((s) => {
+          {p.syarat.map((s) => {
             const merujuk = terpilih !== null && s.bukti.includes(terpilih);
             return (
               <li
@@ -104,11 +163,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
         </ul>
         <p className="mt-2 text-kecil text-tinta-lembut">
           {adaPendukung && <>{CATATAN_FOTO_PACKING} </>}
-          Sumber:{" "}
-          <a href={SUMBER_ATURAN.url} target="_blank" rel="noreferrer" className="underline">
-            seller.shopee.co.id/edu/article/24725
-          </a>
-          , per {SUMBER_ATURAN.tanggalTeks}.
+          <SumberAturan />
         </p>
       </section>
 
@@ -120,7 +175,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
         <div className="mt-3 space-y-4">
           {idArg.map((id) => (
             <div key={id} className="space-y-1">
-              {kasus.argumen
+              {p.argumen
                 .filter((a) => a.id === id)
                 .sort((a, b) => Number(a.pihak === "Penguji") - Number(b.pihak === "Penguji"))
                 .map((a) => (

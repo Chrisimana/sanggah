@@ -1,107 +1,131 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { LabelKekuatan, SkalaKekuatan } from "@/components/situs/status";
-import {
-  batalkanKeputusan,
-  catatKeputusan,
-  statusDariKeputusan,
-  useSimulasi,
-} from "@/lib/simulasi-store";
+import { putuskan } from "@/lib/server/aksi-kasus";
 import type { Kasus, Kekuatan } from "@/lib/types";
 import { DAFTAR_KEKUATAN } from "@/lib/types";
 import { formatWaktu } from "@/lib/waktu";
 
-const PESAN: Record<string, string> = {
-  Setujui: "Disetujui. Tercatat di riwayat simulasi.",
-  Ubah: "Perubahan disimpan. Tercatat di riwayat simulasi.",
-  Tolak: "Ditolak. Tercatat di riwayat simulasi.",
-  Batal: "Keputusan dibatalkan. Tercatat di riwayat simulasi.",
-};
+const PESAN_SUKSES = {
+  setujui: "Disetujui. Tercatat di riwayat.",
+  ubah: "Perubahan disimpan. Tercatat di riwayat.",
+  tolak: "Ditolak. Tercatat di riwayat.",
+  batal: "Keputusan dibatalkan. Tercatat di riwayat.",
+} as const;
+
+const LABEL_STATUS = { Setujui: "Disetujui seller", Ubah: "Diubah seller", Tolak: "Ditolak seller" } as const;
 
 export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
-  const { keputusan } = useSimulasi();
-  const k = keputusan[kasus.id];
+  const router = useRouter();
+  const p = kasus.pemeriksaan;
+  const k = kasus.keputusan;
   const [modeUbah, setModeUbah] = useState(false);
-  const [kekuatanBaru, setKekuatanBaru] = useState<Kekuatan>(kasus.kekuatan);
+  const [kekuatanBaru, setKekuatanBaru] = useState<Kekuatan>(p?.kekuatan ?? "Perlu bukti");
   const [catatan, setCatatan] = useState("");
-  const [pesan, setPesan] = useState("");
+  const [pesan, setPesan] = useState<{ teks: string; galat: boolean } | null>(null);
+  const [sedang, mulai] = useTransition();
   const idCatatan = useId();
 
-  function putuskan(aksi: "Setujui" | "Tolak") {
-    catatKeputusan({ idKasus: kasus.id, aksi });
-    setPesan(PESAN[aksi]);
+  if (!p || p.status !== "Selesai" || !p.kekuatan) {
+    return (
+      <div className="space-y-[var(--spacing-blok)]">
+        <section aria-labelledby="judul-kekuatan">
+          <h3 id="judul-kekuatan" className="text-sedang">Kekuatan kasus</h3>
+          <p className="cap mt-2 text-[2rem] leading-none text-tinta-lembut">Belum diperiksa</p>
+        </section>
+        <section aria-labelledby="judul-putusan" className="border-t-4 border-tinta pt-4">
+          <h3 id="judul-putusan" className="text-sedang">Keputusan Anda</h3>
+          <p className="mt-1">
+            Keputusan bisa diambil setelah ada hasil pemeriksaan. Status kasus ini: <strong>Menunggu pemeriksaan</strong>.
+          </p>
+          <div className="mt-3 grid gap-2" aria-hidden>
+            {["Setujui", "Ubah", "Tolak"].map((t) => (
+              <Button key={t} variant="outline" className="w-full" disabled tabIndex={-1}>
+                {t}
+              </Button>
+            ))}
+          </div>
+        </section>
+      </div>
+    );
   }
 
-  function simpanUbah(e: React.FormEvent) {
-    e.preventDefault();
-    catatKeputusan({
-      idKasus: kasus.id,
-      aksi: "Ubah",
-      kekuatanSeller: kekuatanBaru,
-      catatan: catatan.trim() || undefined,
+  const pemeriksaanId = p.id;
+  function kirim(aksi: "setujui" | "ubah" | "tolak" | "batal", tambahan?: { kekuatanSeller?: Kekuatan; catatan?: string }) {
+    setPesan(null);
+    mulai(async () => {
+      const r = await putuskan({ kasus: kasus.id, pemeriksaanId, aksi, ...tambahan });
+      if (!r.ok) {
+        setPesan({ teks: r.pesan, galat: true });
+        return;
+      }
+      setModeUbah(false);
+      setCatatan("");
+      setPesan({ teks: PESAN_SUKSES[aksi], galat: false });
+      router.refresh();
     });
-    setModeUbah(false);
-    setPesan(PESAN.Ubah);
   }
 
   return (
     <div className="space-y-[var(--spacing-blok)]">
       <section aria-labelledby="judul-kekuatan">
         <h3 id="judul-kekuatan" className="text-sedang">Kekuatan kasus</h3>
-        <p className="text-kecil text-tinta-lembut">Penilaian agen (simulasi)</p>
+        <p className="text-kecil text-tinta-lembut">
+          Penilaian agen{p.sumber === "simulasi" ? " (simulasi)" : ""}
+        </p>
         <div className="mt-3">
-          <SkalaKekuatan kekuatan={kasus.kekuatan} />
+          <SkalaKekuatan kekuatan={p.kekuatan} />
         </div>
       </section>
 
       <section aria-labelledby="judul-alasan">
         <h3 id="judul-alasan" className="text-sedang">Alasan</h3>
-        <p className="mt-1">{kasus.alasan}</p>
+        <p className="mt-1">{p.alasan}</p>
       </section>
 
       <section aria-labelledby="judul-kurang">
         <h3 id="judul-kurang" className="text-sedang">Bukti yang kurang</h3>
-        {kasus.buktiKurang.length === 0 ? (
+        {p.buktiKurang.length === 0 ? (
           <p className="mt-1 text-tinta-lembut">Tidak ada. Semua syarat sudah terpenuhi.</p>
         ) : (
           <ul className="mt-1 list-disc space-y-1 pl-5">
-            {kasus.buktiKurang.map((b) => (
+            {p.buktiKurang.map((b) => (
               <li key={b}>{b}</li>
             ))}
           </ul>
         )}
       </section>
 
-      <section aria-labelledby="judul-putusan" className="border-t-4 border-tinta pt-4">
+      <section aria-labelledby="judul-putusan" className="border-t-4 border-tinta pt-4" aria-busy={sedang}>
         <h3 id="judul-putusan" className="text-sedang">Keputusan Anda</h3>
 
         {k ? (
           <div className="mt-2 space-y-2">
-            <p className="text-isi font-bold">{statusDariKeputusan(k)}</p>
-            <p className="angka text-kecil text-tinta-lembut">{formatWaktu(k.waktu)}</p>
+            <p className="text-isi font-bold">{LABEL_STATUS[k.aksi]}</p>
+            <p className="angka text-kecil text-tinta-lembut">{formatWaktu(k.waktu)} WIB</p>
             {k.kekuatanSeller && (
               <p className="flex flex-wrap items-center gap-2 text-kecil">
                 Penilaian Anda: <LabelKekuatan kekuatan={k.kekuatanSeller} />
               </p>
             )}
             {k.catatan && <p className="text-kecil">Catatan: {k.catatan}</p>}
-            <Button
-              variant="outline"
-              className="w-full"
-              onClick={() => {
-                batalkanKeputusan(kasus.id);
-                setPesan(PESAN.Batal);
-              }}
-            >
-              Batalkan keputusan
+            <Button variant="outline" className="w-full" disabled={sedang} onClick={() => kirim("batal")}>
+              {sedang ? "Menyimpan…" : "Batalkan keputusan"}
             </Button>
           </div>
         ) : modeUbah ? (
-          <form onSubmit={simpanUbah} className="mt-2 space-y-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              kirim("ubah", { kekuatanSeller: kekuatanBaru, catatan: catatan.trim() || undefined });
+            }}
+            className="mt-2 space-y-3"
+          >
             <fieldset>
               <legend className="font-bold">Penilaian Anda</legend>
               <div className="mt-1 space-y-1">
@@ -125,39 +149,42 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
               <Textarea
                 id={idCatatan}
                 value={catatan}
+                maxLength={300}
                 onChange={(e) => setCatatan(e.target.value)}
                 className="mt-1"
                 placeholder="Misalnya: akan foto ulang kemasan"
               />
             </div>
             <div className="flex gap-2">
-              <Button type="submit" className="flex-1">Simpan perubahan</Button>
-              <Button type="button" variant="ghost" onClick={() => setModeUbah(false)}>
+              <Button type="submit" className="flex-1" disabled={sedang}>
+                {sedang ? "Menyimpan…" : "Simpan perubahan"}
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setModeUbah(false)} disabled={sedang}>
                 Batal
               </Button>
             </div>
           </form>
         ) : (
           <div className="mt-2 space-y-3">
-            {kasus.kekuatan === "Lemah" && (
+            {p.kekuatan === "Lemah" && (
               <p className="border-l-4 border-lemah bg-lemah-muda px-3 py-2 text-kecil">
                 Agen menilai kasus ini lemah. Anda tetap boleh mengajukan banding.
               </p>
             )}
             <div>
-              <Button className="w-full" onClick={() => putuskan("Setujui")}>
+              <Button className="w-full" disabled={sedang} onClick={() => kirim("setujui")}>
                 Setujui
               </Button>
               <p className="mt-1 text-kecil text-tinta-lembut">Ajukan banding dengan bukti ini.</p>
             </div>
             <div>
-              <Button variant="outline" className="w-full" onClick={() => setModeUbah(true)}>
+              <Button variant="outline" className="w-full" disabled={sedang} onClick={() => setModeUbah(true)}>
                 Ubah
               </Button>
               <p className="mt-1 text-kecil text-tinta-lembut">Ganti penilaian atau tambah catatan.</p>
             </div>
             <div>
-              <Button variant="tolak" className="w-full" onClick={() => putuskan("Tolak")}>
+              <Button variant="tolak" className="w-full" disabled={sedang} onClick={() => kirim("tolak")}>
                 Tolak
               </Button>
               <p className="mt-1 text-kecil text-tinta-lembut">Jangan ajukan banding untuk kasus ini.</p>
@@ -165,11 +192,15 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
           </div>
         )}
 
-        <p role="status" aria-live="polite" className="mt-3 min-h-5 text-kecil font-bold">
-          {pesan}
+        <p
+          role="status"
+          aria-live="polite"
+          className={`mt-3 min-h-5 text-kecil font-bold ${pesan?.galat ? "text-lemah" : ""}`}
+        >
+          {sedang ? "Menyimpan keputusan…" : pesan?.teks}
         </p>
         <p className="mt-1 text-kecil text-tinta-lembut">
-          Keputusan akhir ada di tangan Anda. Ini simulasi: tidak ada yang dikirim ke Shopee.
+          Keputusan akhir ada di tangan Anda. Tidak ada yang dikirim ke Shopee.
         </p>
       </section>
     </div>

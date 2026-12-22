@@ -1,9 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // cacheComponents dimatikan: halaman kasus memakai cookie sesi sehingga selalu dinamis,
+  // dan notFound() harus menghasilkan HTTP 404 sejak permintaan pertama.
   turbopack: {
     rules: {
       "*.css": {

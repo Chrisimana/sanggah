@@ -12,6 +12,9 @@ export const SUMBER_ATURAN = {
   tanggalTeks: "10 Agustus 2026",
 } as const;
 
+/** Versi aturan yang disimpan pada setiap kasus (kolom aturan_versi). */
+export const ATURAN_VERSI = "2026-08-10";
+
 export interface AturanSyarat {
   id: IdSyarat;
   nama: string;

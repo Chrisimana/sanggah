@@ -1,11 +1,11 @@
-import type { CatatanRiwayat, Kasus } from "@/lib/types";
+import type { KasusContoh } from "@/lib/types";
 
 /**
  * KASUS SINTETIS untuk simulasi. Semua nama, nomor pesanan, resi, harga,
  * dan hasil agen di sini dibuat-buat. Bukan data pembeli asli dan bukan keluaran AI.
  */
 
-export const kasusContoh: Kasus[] = [
+export const kasusContoh: KasusContoh[] = [
   {
     id: "sim-0412",
     nomorPesanan: "SIM-2612-0412",
@@ -339,6 +339,7 @@ export const kasusContoh: Kasus[] = [
       harga: 120000,
       dikirim: "2026-12-15T13:00:00+07:00",
       returDiajukan: "2026-12-18T10:25:00+07:00",
+      paketReturDiterima: null,
       tuntutan: "Pengembalian dana sebagian untuk satu mug",
     },
     bukti: [
@@ -473,17 +474,17 @@ export const kasusContoh: Kasus[] = [
   },
 ];
 
-export function cariKasus(id: string): Kasus | undefined {
-  return kasusContoh.find((k) => k.id === id);
-}
-
-/** Catatan aksi agen (simulasi) yang sudah ada sejak awal, diturunkan dari rencana agen. */
-export const riwayatAgen: CatatanRiwayat[] = kasusContoh.flatMap((k) =>
-  k.rencana.map((l) => ({
-    id: `${k.id}-agen-${l.urutan}`,
-    idKasus: k.id,
-    waktu: l.waktu,
-    pelaku: "Agen" as const,
-    aksi: `${l.judul}: ${l.hasil}`,
-  })),
-);
+/** Jenis foto untuk setiap ilustrasi contoh (dipakai seed). */
+export const JENIS_ILUSTRASI = {
+  "botol-paket-retur": "barang_retur",
+  "botol-isi-paket": "barang_retur",
+  "botol-packing": "packing",
+  "sepatu-paket-retur": "barang_retur",
+  "sepatu-sepasang": "barang_retur",
+  "sepatu-sol": "barang_retur",
+  "sepatu-packing": "packing",
+  "mug-packing": "packing",
+  "mug-foto-pembeli": "klaim_pembeli",
+  "catatan-stok": "lainnya",
+  resi: "label_resi",
+} as const;

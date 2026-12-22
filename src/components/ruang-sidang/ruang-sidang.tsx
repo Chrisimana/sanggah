@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
-import { LabelKekuatan } from "@/components/situs/status";
-import { StatusKasusLive } from "@/components/situs/status-kasus-live";
-import type { Bukti, IdBukti, Kasus } from "@/lib/types";
-import { sisaWaktu } from "@/lib/waktu";
+import { LabelKekuatan, LabelStatusKasus } from "@/components/situs/status";
+import type { Bukti, IdBukti, Kasus, StatusKasus } from "@/lib/types";
+import { formatWaktu, sisaWaktu, WAKTU_SIMULASI } from "@/lib/waktu";
 import { KonteksSorot, type NilaiSorot, type Rujukan } from "./konteks-sorot";
 import { PanelBukti } from "./panel-bukti";
 import { PanelKeputusan } from "./panel-keputusan";
@@ -33,7 +32,18 @@ function Panel({
   );
 }
 
-export function RuangSidang({ kasus }: { kasus: Kasus }) {
+export function RuangSidang({
+  kasus,
+  status,
+  milikSaya,
+  waktuSekarang,
+}: {
+  kasus: Kasus;
+  status: StatusKasus;
+  milikSaya: boolean;
+  /** Waktu server saat halaman dirender (ISO), untuk sisa waktu kasus pengunjung. */
+  waktuSekarang: string;
+}) {
   const [terpilih, setTerpilih] = useState<IdBukti | null>(null);
   const [umumkan, setUmumkan] = useState("");
 
@@ -45,12 +55,14 @@ export function RuangSidang({ kasus }: { kasus: Kasus }) {
   const rujukan = useMemo(() => {
     const peta: Record<string, Rujukan[]> = {};
     const tambah = (id: string, r: Rujukan) => (peta[id] ??= []).push(r);
-    for (const s of kasus.syarat) {
+    const p = kasus.pemeriksaan;
+    if (!p) return peta;
+    for (const s of p.syarat) {
       for (const b of s.bukti) {
         tambah(b, { label: `syarat "${namaSyarat(kasus.kategori, s.idSyarat)}"`, target: `syarat-${s.idSyarat}` });
       }
     }
-    for (const a of kasus.argumen) {
+    for (const a of p.argumen) {
       for (const b of a.bukti) {
         tambah(b, {
           label: a.pihak === "Pembela" ? `Pembela ${a.id}` : `Penguji ${a.id}`,
@@ -86,7 +98,9 @@ export function RuangSidang({ kasus }: { kasus: Kasus }) {
     [terpilih, pilih, bukti, rujukan],
   );
 
-  const sisa = sisaWaktu(kasus.batasBanding);
+  // Kasus contoh memakai jam simulasi tetap; kasus pengunjung memakai jam server.
+  const sisa = sisaWaktu(kasus.batasBanding, kasus.contoh ? WAKTU_SIMULASI : waktuSekarang);
+  const kedaluwarsa = kasus.kedaluwarsaPada ? sisaWaktu(kasus.kedaluwarsaPada, waktuSekarang) : null;
 
   return (
     <KonteksSorot.Provider value={nilai}>
@@ -98,7 +112,9 @@ export function RuangSidang({ kasus }: { kasus: Kasus }) {
           <div>
             <p className="flex items-center gap-2 text-kecil text-tinta-lembut">
               Ruang sidang
-              <span className="border border-tinta-lembut px-1.5 font-bold">Simulasi</span>
+              <span className="border border-tinta-lembut px-1.5 font-bold">
+                {kasus.contoh ? "Kasus contoh simulasi" : "Kasus Anda, data simulasi"}
+              </span>
             </p>
             <h1 className="text-besar sm:text-[2rem]">{kasus.judul}</h1>
             <p className="angka mt-1 text-kecil text-tinta-lembut">
@@ -108,19 +124,34 @@ export function RuangSidang({ kasus }: { kasus: Kasus }) {
           <dl className="flex flex-wrap gap-x-6 gap-y-2 text-kecil">
             <div>
               <dt className="text-tinta-lembut">Status</dt>
-              <dd><StatusKasusLive id={kasus.id} /></dd>
+              <dd><LabelStatusKasus status={status} /></dd>
             </div>
             <div>
-              <dt className="text-tinta-lembut">Sisa waktu banding</dt>
+              <dt className="text-tinta-lembut">
+                Sisa waktu banding{kasus.contoh ? " (jam simulasi)" : ""}
+              </dt>
               <dd className={`angka font-bold ${sisa.mendesak ? "text-lemah" : ""}`}>
                 {sisa.teks}
                 {sisa.mendesak && !sisa.lewat && " (mendesak)"}
               </dd>
             </div>
+            {kedaluwarsa && (
+              <div>
+                <dt className="text-tinta-lembut">Kedaluwarsa</dt>
+                <dd className="angka">
+                  {kedaluwarsa.teks === "Waktu habis" ? "Sudah lewat" : `${kedaluwarsa.teks} lagi`}
+                  <span className="sr-only">, pada {formatWaktu(kasus.kedaluwarsaPada!)} WIB</span>
+                </dd>
+              </div>
+            )}
             <div className="lg:hidden">
               <dt className="text-tinta-lembut">Kekuatan</dt>
               <dd className="flex items-center gap-2">
-                <LabelKekuatan kekuatan={kasus.kekuatan} className="text-kecil" />
+                {kasus.pemeriksaan?.kekuatan ? (
+                  <LabelKekuatan kekuatan={kasus.pemeriksaan.kekuatan} className="text-kecil" />
+                ) : (
+                  <span className="font-bold">Belum diperiksa</span>
+                )}
                 <a href="#panel-keputusan" className="underline">Ke keputusan</a>
               </dd>
             </div>
@@ -135,7 +166,7 @@ export function RuangSidang({ kasus }: { kasus: Kasus }) {
             id="panel-bukti"
             className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
           >
-            <PanelBukti kasus={kasus} />
+            <PanelBukti kasus={kasus} milikSaya={milikSaya} />
           </Panel>
           <Panel judul="Pemeriksaan" id="panel-pemeriksaan">
             <PanelPemeriksaan kasus={kasus} />

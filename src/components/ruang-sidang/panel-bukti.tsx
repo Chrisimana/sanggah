@@ -2,7 +2,8 @@
 
 import { Ilustrasi } from "@/components/ilustrasi/ilustrasi";
 import { Penanda } from "@/components/situs/penanda";
-import type { Bukti, Kasus } from "@/lib/types";
+import { PengunggahFoto } from "@/components/unggah/pengunggah-foto";
+import { LABEL_JENIS_FOTO, type Bukti, type Kasus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatRupiah, formatTanggal, formatWaktu } from "@/lib/waktu";
 import { useSorot } from "./konteks-sorot";
@@ -26,18 +27,33 @@ function KartuBukti({ b, utama }: { b: Bukti; utama: boolean }) {
             aktif && "bukti-tersorot",
           )}
         >
-          <Ilustrasi
-            jenis={b.ilustrasi}
-            label={b.keterangan}
-            teksResi={b.teksResi}
-            buram={b.kualitas === "Buram"}
-            className="aspect-[4/3]"
-          />
+          {b.url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- URL baca sementara dari bucket privat
+            <img src={b.url} alt={b.keterangan} className="block aspect-[4/3] w-full bg-meja-gelap object-cover" />
+          ) : b.ilustrasi ? (
+            <Ilustrasi
+              jenis={b.ilustrasi}
+              label={b.keterangan}
+              teksResi={b.teksResi}
+              buram={b.kualitas === "Buram"}
+              className="aspect-[4/3]"
+            />
+          ) : (
+            <span className="flex aspect-[4/3] items-center justify-center bg-meja-gelap text-kecil">
+              Foto tidak tersedia
+            </span>
+          )}
           <Penanda id={b.id} ukuran={utama ? "besar" : "sedang"} className="absolute top-1.5 left-1.5" />
         </span>
         <span className="mt-1.5 block font-bold leading-snug">{b.judul}</span>
         <span className="mt-0.5 flex flex-wrap gap-x-2 text-kecil text-tinta-lembut">
-          <span>{b.peran === "syarat" ? "Bukti syarat" : "Bukti pendukung"}</span>
+          <span>
+            {b.peran === "syarat"
+              ? "Bukti syarat"
+              : b.peran === "pendukung"
+                ? "Bukti pendukung"
+                : LABEL_JENIS_FOTO[b.jenis]}
+          </span>
           {b.kualitas === "Buram" && <span className="font-bold text-perlu">Buram</span>}
           {b.sumber === "Pembeli" && <span>Dari pembeli</span>}
         </span>
@@ -75,7 +91,7 @@ function Baris({ label, isi }: { label: string; isi: React.ReactNode }) {
   );
 }
 
-export function PanelBukti({ kasus }: { kasus: Kasus }) {
+export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: boolean }) {
   const p = kasus.pesanan;
   return (
     <div className="space-y-[var(--spacing-blok)]">
@@ -84,34 +100,47 @@ export function PanelBukti({ kasus }: { kasus: Kasus }) {
           Foto bukti <span className="angka font-normal text-tinta-lembut">({kasus.bukti.length})</span>
         </h3>
         <p className="mt-1 text-kecil text-tinta-lembut">
-          Ilustrasi pengganti foto. Pilih foto atau nomor bukti untuk melihat argumen yang merujuknya.
+          {kasus.contoh ? "Ilustrasi pengganti foto. " : ""}
+          Pilih foto atau nomor bukti untuk melihat argumen yang merujuknya.
         </p>
-        <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4">
-          {kasus.bukti.map((b, i) => (
-            <KartuBukti key={b.id} b={b} utama={i === 0} />
-          ))}
-        </ul>
+        {kasus.bukti.length === 0 ? (
+          <p className="mt-3 border border-dashed border-garis-tegas p-4 text-kecil">
+            Belum ada foto bukti.{milikSaya ? " Tambahkan foto di bawah." : ""}
+          </p>
+        ) : (
+          <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4">
+            {kasus.bukti.map((b, i) => (
+              <KartuBukti key={b.id} b={b} utama={i === 0} />
+            ))}
+          </ul>
+        )}
       </section>
+
+      {milikSaya && (
+        <PengunggahFoto kasusId={kasus.uuid} slotTersisa={kasus.slotFotoTersisa} />
+      )}
 
       <section aria-labelledby="judul-pesanan">
         <h3 id="judul-pesanan" className="text-sedang">Data pesanan</h3>
         <dl className="mt-2 text-kecil">
           <Baris label="Nomor pesanan" isi={kasus.nomorPesanan} />
-          <Baris label="Produk" isi={`${p.produk} (${p.varian})`} />
+          <Baris label="Produk" isi={p.varian ? `${p.produk} (${p.varian})` : p.produk} />
           <Baris label="Jumlah" isi={`${p.jumlah}`} />
-          <Baris label="Harga" isi={formatRupiah(p.harga)} />
-          <Baris label="Dikirim" isi={formatTanggal(p.dikirim)} />
-          <Baris label="Retur diajukan" isi={formatTanggal(p.returDiajukan)} />
+          {p.harga !== null && <Baris label="Harga" isi={formatRupiah(p.harga)} />}
+          {p.dikirim && <Baris label="Dikirim" isi={formatTanggal(p.dikirim)} />}
+          {p.returDiajukan && <Baris label="Retur diajukan" isi={formatTanggal(p.returDiajukan)} />}
           {p.paketReturDiterima && (
             <Baris label="Paket retur tiba" isi={formatTanggal(p.paketReturDiterima)} />
           )}
           <Baris label="Alasan pembeli" isi={kasus.alasanPembeli} />
           <Baris label="Tuntutan" isi={p.tuntutan} />
+          <Baris label="Batas banding" isi={`${formatWaktu(kasus.batasBanding)} WIB`} />
         </dl>
       </section>
 
       <section aria-labelledby="judul-chat">
         <h3 id="judul-chat" className="text-sedang">Chat dengan pembeli</h3>
+        {kasus.chat.length === 0 && <p className="mt-2 text-kecil text-tinta-lembut">Tidak ada chat yang dicatat.</p>}
         <ol className="mt-2 space-y-2 text-kecil">
           {kasus.chat.map((c, i) => (
             <li
@@ -123,7 +152,7 @@ export function PanelBukti({ kasus }: { kasus: Kasus }) {
             >
               <p className="font-bold">
                 {c.dari}{" "}
-                <span className="angka font-normal text-tinta-lembut">{formatWaktu(c.waktu)}</span>
+                {c.waktu && <span className="angka font-normal text-tinta-lembut">{formatWaktu(c.waktu)}</span>}
               </p>
               <p>{c.isi}</p>
             </li>

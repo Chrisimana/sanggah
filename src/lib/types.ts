@@ -12,10 +12,7 @@ export type StatusSyarat = "Terpenuhi" | "Kurang" | "Tidak jelas";
 /** Nomor bukti selalu berbentuk B1, B2, B3, ... */
 export type IdBukti = `B${number}`;
 
-export type KategoriRetur =
-  | "tidak-lengkap"
-  | "berbeda-dipakai"
-  | "jumlah-dana-salah";
+export type KategoriRetur = "tidak-lengkap" | "berbeda-dipakai" | "jumlah-dana-salah";
 
 export type IdSyarat =
   | "kemasan-diterima"
@@ -37,21 +34,36 @@ export type JenisIlustrasi =
   | "catatan-stok"
   | "resi";
 
+/** Jenis foto yang boleh diunggah pengunjung. "lainnya" hanya untuk data contoh. */
+export const JENIS_FOTO_UNGGAH = ["packing", "label_resi", "klaim_pembeli", "barang_retur"] as const;
+export type JenisFoto = (typeof JENIS_FOTO_UNGGAH)[number] | "lainnya";
+
+export const LABEL_JENIS_FOTO: Record<JenisFoto, string> = {
+  packing: "Foto packing",
+  label_resi: "Label resi",
+  klaim_pembeli: "Klaim pembeli",
+  barang_retur: "Barang retur",
+  lainnya: "Lainnya",
+};
+
 export interface Bukti {
   id: IdBukti;
   judul: string;
   /** Deskripsi isi gambar, juga dipakai sebagai teks alternatif. */
   keterangan: string;
-  /** "syarat" = diminta aturan Shopee. "pendukung" = tambahan, bukan syarat resmi. */
-  peran: "syarat" | "pendukung";
-  kualitas: "Jelas" | "Buram";
-  ilustrasi: JenisIlustrasi;
-  /** Teks pada ilustrasi resi, jika ada. */
-  teksResi?: string;
+  jenis: JenisFoto;
+  /** "syarat" = diminta aturan Shopee. "pendukung" = tambahan. NULL bila belum diperiksa. */
+  peran: "syarat" | "pendukung" | null;
+  kualitas: "Jelas" | "Buram" | null;
   sumber: "Seller" | "Pembeli";
+  /** Ilustrasi SVG untuk kasus contoh. */
+  ilustrasi?: JenisIlustrasi;
+  teksResi?: string;
+  /** URL baca sementara untuk foto unggahan. Tidak pernah disimpan. */
+  url?: string;
 }
 
-/** Status satu syarat bukti Shopee untuk sebuah kasus. */
+/** Status satu syarat bukti Shopee pada sebuah pemeriksaan. */
 export interface SyaratBukti {
   idSyarat: IdSyarat;
   status: StatusSyarat;
@@ -59,17 +71,19 @@ export interface SyaratBukti {
   catatan: string;
 }
 
+export type StatusLangkah = "Menunggu" | "Berjalan" | "Selesai" | "Menunggu seller" | "Gagal";
+
 export interface LangkahAgen {
   urutan: number;
   judul: string;
-  hasil: string;
-  status: "Selesai" | "Menunggu seller";
-  /** ISO 8601, waktu simulasi. */
-  waktu: string;
+  hasil: string | null;
+  status: StatusLangkah;
+  /** ISO 8601. */
+  waktu: string | null;
 }
 
 export interface Argumen {
-  /** P1, P2 untuk Pembela; bantahan Penguji memakai id yang sama dengan argumen yang dibantah. */
+  /** P1, P2 untuk Pembela; bantahan Penguji memakai kode yang sama dengan argumen yang dibantah. */
   id: string;
   pihak: "Pembela" | "Penguji";
   isi: string;
@@ -78,11 +92,10 @@ export interface Argumen {
 
 export type AksiSeller = "Setujui" | "Ubah" | "Tolak";
 
-/** Keputusan seller atas saran agen. Disimpan di browser sebagai simulasi. */
+/** Keputusan seller atas satu pemeriksaan. */
 export interface Keputusan {
-  idKasus: string;
+  pemeriksaanId: string;
   aksi: AksiSeller;
-  /** Diisi saat seller memilih Ubah. */
   kekuatanSeller?: Kekuatan;
   catatan?: string;
   waktu: string;
@@ -91,33 +104,78 @@ export interface Keputusan {
 export interface PesanChat {
   dari: "Pembeli" | "Seller";
   isi: string;
-  waktu: string;
+  waktu: string | null;
 }
 
 export interface DataPesanan {
   produk: string;
-  varian: string;
+  varian: string | null;
   jumlah: number;
-  harga: number;
-  dikirim: string;
-  returDiajukan: string;
-  paketReturDiterima?: string;
+  harga: number | null;
+  dikirim: string | null;
+  returDiajukan: string | null;
+  paketReturDiterima: string | null;
   /** Tuntutan pembeli, ditulis netral. */
   tuntutan: string;
 }
 
+export type StatusPemeriksaan = "Menunggu" | "Berjalan" | "Selesai" | "Gagal";
+
+/** Satu hasil pemeriksaan agen. Kasus bisa punya banyak; yang lama tidak ditimpa. */
+export interface Pemeriksaan {
+  id: string;
+  sumber: "simulasi" | "ai";
+  status: StatusPemeriksaan;
+  rencana: LangkahAgen[];
+  syarat: SyaratBukti[];
+  argumen: Argumen[];
+  kekuatan: Kekuatan | null;
+  alasan: string | null;
+  buktiKurang: string[];
+  selesaiPada: string | null;
+}
+
+/** Kasus seperti yang dilihat satu pengunjung (hasil query dengan pemeriksaan kepemilikan). */
 export interface Kasus {
+  /** Id untuk alamat: slug untuk kasus contoh, uuid untuk kasus pengunjung. */
+  id: string;
+  uuid: string;
+  contoh: boolean;
+  nomorPesanan: string;
+  judul: string;
+  kategori: KategoriRetur;
+  aturanVersi: string;
+  alasanPembeli: string;
+  /** Diisi seller dari Seller Centre (ISO 8601). Bukan dihitung otomatis. */
+  batasBanding: string;
+  pesanan: DataPesanan;
+  bukti: Bukti[];
+  chat: PesanChat[];
+  /** Pemeriksaan terbaru yang boleh dilihat pengunjung ini, atau null. */
+  pemeriksaan: Pemeriksaan | null;
+  /** Keputusan aktif pengunjung ini atas pemeriksaan di atas. */
+  keputusan: Keputusan | null;
+  kedaluwarsaPada: string | null;
+  /** Foto yang masih bisa ditambahkan (hanya kasus milik sendiri). */
+  slotFotoTersisa: number;
+}
+
+/** Bentuk data sumber untuk 3 kasus contoh (dipakai seed dan landing). */
+export interface KasusContoh {
   id: string;
   nomorPesanan: string;
   judul: string;
   kategori: KategoriRetur;
   alasanPembeli: string;
-  /** Batas waktu banding dalam simulasi (ISO 8601). Bukan aturan resmi. */
   batasBanding: string;
-  pesanan: DataPesanan;
-  bukti: Bukti[];
-  chat: PesanChat[];
-  rencana: LangkahAgen[];
+  pesanan: DataPesanan & { dikirim: string; returDiajukan: string };
+  bukti: (Omit<Bukti, "url" | "peran" | "kualitas" | "jenis"> & {
+    peran: "syarat" | "pendukung";
+    kualitas: "Jelas" | "Buram";
+    ilustrasi: JenisIlustrasi;
+  })[];
+  chat: (PesanChat & { waktu: string })[];
+  rencana: (LangkahAgen & { status: "Selesai" | "Menunggu seller"; hasil: string; waktu: string })[];
   syarat: SyaratBukti[];
   argumen: Argumen[];
   kekuatan: Kekuatan;
@@ -126,6 +184,9 @@ export interface Kasus {
 }
 
 export type StatusKasus =
+  | "Menunggu pemeriksaan"
+  | "Pemeriksaan berjalan"
+  | "Pemeriksaan gagal"
   | "Menunggu keputusan"
   | "Disetujui seller"
   | "Diubah seller"
@@ -133,8 +194,10 @@ export type StatusKasus =
 
 export interface CatatanRiwayat {
   id: string;
+  /** Id alamat kasus (slug atau uuid). */
   idKasus: string;
+  nomorPesanan: string;
   waktu: string;
-  pelaku: "Agen" | "Seller";
+  pelaku: "Agen" | "Seller" | "Sistem";
   aksi: string;
 }

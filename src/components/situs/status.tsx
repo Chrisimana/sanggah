@@ -98,20 +98,22 @@ export function LabelSyarat({ status }: { status: StatusSyarat }) {
   );
 }
 
+/** Status kasus selalu ditulis; kotak kosong = masih menunggu sesuatu, kotak penuh = sudah diputuskan. */
 export function LabelStatusKasus({ status }: { status: StatusKasus }) {
-  const menunggu = status === "Menunggu keputusan";
+  const menunggu = status.startsWith("Menunggu") || status === "Pemeriksaan berjalan";
+  const gagal = status === "Pemeriksaan gagal";
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 text-kecil font-bold",
-        menunggu ? "text-tinta" : "text-tinta-lembut",
+        gagal ? "text-lemah" : menunggu ? "text-tinta" : "text-tinta-lembut",
       )}
     >
       <span
         aria-hidden
         className={cn(
           "inline-block size-2.5",
-          menunggu ? "border-2 border-tinta" : "bg-tinta-lembut",
+          menunggu ? "border-2 border-tinta" : gagal ? "bg-lemah" : "bg-tinta-lembut",
         )}
       />
       {status}
