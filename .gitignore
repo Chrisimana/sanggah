@@ -30,9 +30,8 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files: semua diabaikan kecuali contoh
+# env files: semua diabaikan
 .env*
-!.env.example
 
 # vercel
 .vercel
@@ -46,5 +45,5 @@ next-env.d.ts
 CLAUDE.md
 AGENTS.md
 
-.github/modernize/
+.github/
 uji-ai/

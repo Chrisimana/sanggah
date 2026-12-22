@@ -32,22 +32,27 @@ function Isian({
   children,
 }: {
   id: string;
-  label: string;
+  label: React.ReactNode;
   galat?: string;
   bantuan?: string;
   children: React.ReactNode;
 }) {
+  // Tiga baris subgrid (label, kotak, galat): di dalam grid, kotak satu baris selalu sejajar walau label
+  // salah satunya dua baris, dan galat hanya menambah tinggi baris di bawah kotak. Di luar grid,
+  // subgrid jatuh ke grid biasa.
   return (
-    <div>
-      <Label htmlFor={id}>{label}</Label>
-      {bantuan && (
-        <p id={`${id}-bantuan`} className="text-kecil text-tinta-lembut">
-          {bantuan}
-        </p>
-      )}
-      <div className="mt-1">{children}</div>
+    <div className="row-span-3 grid grid-rows-subgrid gap-y-1">
+      <div className="self-end">
+        <Label htmlFor={id}>{label}</Label>
+        {bantuan && (
+          <p id={`${id}-bantuan`} className="text-kecil text-tinta-lembut">
+            {bantuan}
+          </p>
+        )}
+      </div>
+      <div>{children}</div>
       {galat && (
-        <p id={`${id}-galat`} className="mt-1 text-kecil font-bold text-lemah">
+        <p id={`${id}-galat`} className="text-kecil font-bold text-lemah">
           {galat}
         </p>
       )}
@@ -142,16 +147,30 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
             <Isian id={`${id}-varian`} label="Varian (opsional)" galat={g.varian}>
               <Input {...attr("varian")} placeholder="Hijau, ukuran 41" maxLength={80} />
             </Isian>
-            <div className="grid grid-cols-2 gap-3">
-              <Isian id={`${id}-jumlah`} label="Jumlah" galat={g.jumlah}>
-                <Input {...attr("jumlah")} type="number" inputMode="numeric" min={1} max={999} defaultValue={1} />
-              </Isian>
-              <Isian id={`${id}-harga`} label="Harga (Rp, opsional)" galat={g.harga}>
-                <Input {...attr("harga")} type="number" inputMode="numeric" min={0} />
-              </Isian>
-            </div>
             <Isian id={`${id}-dikirim`} label="Tanggal dikirim (opsional)" galat={g.dikirim}>
               <Input {...attr("dikirim")} type="date" />
+            </Isian>
+            <Isian id={`${id}-jumlah`} label="Jumlah" galat={g.jumlah}>
+              <Input {...attr("jumlah")} type="number" inputMode="numeric" min={1} max={999} defaultValue={1} />
+            </Isian>
+            <Isian
+              id={`${id}-harga`}
+              label={
+                <>
+                  Harga<span className="sr-only"> dalam rupiah</span> (opsional)
+                </>
+              }
+              galat={g.harga}
+            >
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-tinta-lembut"
+                >
+                  Rp
+                </span>
+                <Input {...attr("harga")} type="number" inputMode="numeric" min={0} className="pl-10" />
+              </div>
             </Isian>
           </div>
         </fieldset>
