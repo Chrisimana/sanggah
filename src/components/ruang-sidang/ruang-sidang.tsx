@@ -1,0 +1,154 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useMemo, useState } from "react";
+import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
+import { LabelKekuatan } from "@/components/situs/status";
+import { StatusKasusLive } from "@/components/situs/status-kasus-live";
+import type { Bukti, IdBukti, Kasus } from "@/lib/types";
+import { sisaWaktu } from "@/lib/waktu";
+import { KonteksSorot, type NilaiSorot, type Rujukan } from "./konteks-sorot";
+import { PanelBukti } from "./panel-bukti";
+import { PanelKeputusan } from "./panel-keputusan";
+import { PanelPemeriksaan, idArgumen } from "./panel-pemeriksaan";
+
+function Panel({
+  judul,
+  id,
+  children,
+  className,
+}: {
+  judul: string;
+  id: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section aria-labelledby={id} className={`lembar ${className ?? ""}`}>
+      <h2 id={id} className="cap border-b border-garis px-[var(--spacing-panel)] py-2 text-kecil text-tinta-lembut">
+        {judul}
+      </h2>
+      <div className="p-[var(--spacing-panel)]">{children}</div>
+    </section>
+  );
+}
+
+export function RuangSidang({ kasus }: { kasus: Kasus }) {
+  const [terpilih, setTerpilih] = useState<IdBukti | null>(null);
+  const [umumkan, setUmumkan] = useState("");
+
+  const bukti = useMemo(
+    () => Object.fromEntries(kasus.bukti.map((b) => [b.id, b])) as Record<string, Bukti>,
+    [kasus.bukti],
+  );
+
+  const rujukan = useMemo(() => {
+    const peta: Record<string, Rujukan[]> = {};
+    const tambah = (id: string, r: Rujukan) => (peta[id] ??= []).push(r);
+    for (const s of kasus.syarat) {
+      for (const b of s.bukti) {
+        tambah(b, { label: `syarat "${namaSyarat(kasus.kategori, s.idSyarat)}"`, target: `syarat-${s.idSyarat}` });
+      }
+    }
+    for (const a of kasus.argumen) {
+      for (const b of a.bukti) {
+        tambah(b, {
+          label: a.pihak === "Pembela" ? `Pembela ${a.id}` : `Penguji ${a.id}`,
+          target: idArgumen(a),
+        });
+      }
+    }
+    return peta;
+  }, [kasus]);
+
+  const pilih = useCallback<NilaiSorot["pilih"]>(
+    (id, opsi) => {
+      // Klik ulang pada foto yang sama menghapus sorotan; chip di argumen selalu menyorot.
+      const baru = terpilih === id && !opsi?.gulir ? null : id;
+      setTerpilih(baru);
+      setUmumkan(
+        baru
+          ? `Bukti ${baru} disorot: ${bukti[baru]?.judul ?? ""}. Dirujuk ${rujukan[baru]?.length ?? 0} kali.`
+          : "Sorotan bukti dihapus.",
+      );
+      if (baru && opsi?.gulir) {
+        const kurangiGerak = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        document
+          .getElementById(`bukti-${baru}`)
+          ?.scrollIntoView({ block: "nearest", behavior: kurangiGerak ? "auto" : "smooth" });
+      }
+    },
+    [terpilih, bukti, rujukan],
+  );
+
+  const nilai = useMemo<NilaiSorot>(
+    () => ({ terpilih, pilih, bukti, rujukan }),
+    [terpilih, pilih, bukti, rujukan],
+  );
+
+  const sisa = sisaWaktu(kasus.batasBanding);
+
+  return (
+    <KonteksSorot.Provider value={nilai}>
+      <div className="mx-auto max-w-[90rem] px-[var(--spacing-halaman)] py-6">
+        <nav aria-label="Remah roti" className="text-kecil">
+          <Link href="/kasus" className="underline">Semua kasus</Link>
+        </nav>
+        <header className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b-2 border-tinta pb-4">
+          <div>
+            <p className="flex items-center gap-2 text-kecil text-tinta-lembut">
+              Ruang sidang
+              <span className="border border-tinta-lembut px-1.5 font-bold">Simulasi</span>
+            </p>
+            <h1 className="text-besar sm:text-[2rem]">{kasus.judul}</h1>
+            <p className="angka mt-1 text-kecil text-tinta-lembut">
+              {kasus.nomorPesanan}. Kategori: {ATURAN_SHOPEE[kasus.kategori].judul}
+            </p>
+          </div>
+          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-kecil">
+            <div>
+              <dt className="text-tinta-lembut">Status</dt>
+              <dd><StatusKasusLive id={kasus.id} /></dd>
+            </div>
+            <div>
+              <dt className="text-tinta-lembut">Sisa waktu banding</dt>
+              <dd className={`angka font-bold ${sisa.mendesak ? "text-lemah" : ""}`}>
+                {sisa.teks}
+                {sisa.mendesak && !sisa.lewat && " (mendesak)"}
+              </dd>
+            </div>
+            <div className="lg:hidden">
+              <dt className="text-tinta-lembut">Kekuatan</dt>
+              <dd className="flex items-center gap-2">
+                <LabelKekuatan kekuatan={kasus.kekuatan} className="text-kecil" />
+                <a href="#panel-keputusan" className="underline">Ke keputusan</a>
+              </dd>
+            </div>
+          </dl>
+        </header>
+
+        <p className="sr-only" role="status" aria-live="polite">{umumkan}</p>
+
+        <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)_minmax(16rem,20rem)]">
+          <Panel
+            judul="Bukti"
+            id="panel-bukti"
+            className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
+          >
+            <PanelBukti kasus={kasus} />
+          </Panel>
+          <Panel judul="Pemeriksaan" id="panel-pemeriksaan">
+            <PanelPemeriksaan kasus={kasus} />
+          </Panel>
+          <Panel
+            judul="Keputusan"
+            id="panel-keputusan"
+            className="scroll-mt-4"
+          >
+            <PanelKeputusan kasus={kasus} />
+          </Panel>
+        </div>
+      </div>
+    </KonteksSorot.Provider>
+  );
+}

@@ -1,0 +1,208 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/*
+  TOKEN DESAIN SANGGAH — satu-satunya tempat warna, font, jarak, dan sudut.
+  Arah: meja pemeriksaan bukti. Lembar berkas di atas alas meja,
+  penanda bukti kuning (B1, B2, ...) menjadi satu-satunya elemen mencolok.
+*/
+@theme {
+  /* Warna dasar */
+  --color-meja: #e4e8e3; /* alas meja, latar halaman */
+  --color-meja-gelap: #d3d9d3; /* bidang sekunder di atas meja */
+  --color-kertas: #fbfcfa; /* lembar berkas */
+  --color-tinta: #1d2421; /* teks utama, ±15:1 di kertas */
+  --color-tinta-lembut: #4a544f; /* teks sekunder, ±7.8:1 di kertas */
+  --color-garis: #c4ccc5; /* garis tepi lembar */
+  --color-garis-tegas: #7d8781; /* garis kontrol formulir, ≥3:1 */
+  --color-penanda: #f3c62f; /* penanda bukti & sorotan */
+  --color-penanda-muda: #fbefc2;
+
+  /* Status: selalu dipasangkan dengan teks */
+  --color-kuat: #2d6a4f;
+  --color-kuat-muda: #e1eee6;
+  --color-perlu: #8a5300;
+  --color-perlu-muda: #f6ead2;
+  --color-lemah: #a3322b;
+  --color-lemah-muda: #f5e0dd;
+
+  /* Font (variabel diisi next/font di layout.tsx) */
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+  --font-judul: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+
+  /* Skala huruf (rasio 1.25) */
+  --text-kecil: 0.8125rem;
+  --text-kecil--line-height: 1.45;
+  --text-isi: 1rem;
+  --text-isi--line-height: 1.6;
+  --text-sedang: 1.25rem;
+  --text-sedang--line-height: 1.35;
+  --text-besar: 1.5625rem;
+  --text-besar--line-height: 1.2;
+  --text-judul: clamp(2rem, 1.35rem + 2.6vw, 3.25rem);
+  --text-judul--line-height: 1.02;
+
+  /* Jarak */
+  --spacing-panel: 1.25rem; /* isi di dalam lembar */
+  --spacing-blok: 2rem; /* antarbagian dalam halaman */
+  --spacing-halaman: clamp(1rem, 0.5rem + 2.5vw, 2.5rem); /* tepi halaman */
+
+  /* Sudut: tiap bentuk punya fungsi, bukan satu radius untuk semua */
+  --radius-berkas: 2px;
+  --radius-kontrol: 4px;
+  --radius-penanda: 0;
+
+  /* Lebar baca */
+  --container-baca: 40rem;
+}
+
+/* Warna ilustrasi pengganti foto (dipakai lewat var() di SVG) */
+:root {
+  --foto-meja: #cfc9bd;
+  --foto-meja-gelap: #b9b2a4;
+  --foto-kardus: #c49a68;
+  --foto-kardus-gelap: #9c7547;
+  --foto-kardus-dalam: #7a5a35;
+  --foto-logam: #8fa5a7;
+  --foto-logam-gelap: #5d7476;
+  --foto-tutup: #3f5a44;
+  --foto-putih: #f4f3ee;
+  --foto-kain: #a3a8aa;
+  --foto-kain-gelap: #6f7578;
+  --foto-tanah: #6b5236;
+  --foto-plastik: #dfe3e4;
+  --foto-garis: #2a2f2c;
+}
+
+/* Jembatan ke variabel shadcn/ui, agar komponen bawaan memakai token di atas */
+@theme inline {
+  --color-background: var(--color-meja);
+  --color-foreground: var(--color-tinta);
+  --color-card: var(--color-kertas);
+  --color-card-foreground: var(--color-tinta);
+  --color-popover: var(--color-kertas);
+  --color-popover-foreground: var(--color-tinta);
+  --color-primary: var(--color-tinta);
+  --color-primary-foreground: var(--color-kertas);
+  --color-secondary: var(--color-meja-gelap);
+  --color-secondary-foreground: var(--color-tinta);
+  --color-muted: var(--color-meja);
+  --color-muted-foreground: var(--color-tinta-lembut);
+  --color-accent: var(--color-penanda-muda);
+  --color-accent-foreground: var(--color-tinta);
+  --color-destructive: var(--color-lemah);
+  --color-border: var(--color-garis);
+  --color-input: var(--color-garis-tegas);
+  --color-ring: var(--color-tinta);
+  --radius-sm: var(--radius-berkas);
+  --radius-md: var(--radius-kontrol);
+  --radius-lg: var(--radius-kontrol);
+  --radius-xl: var(--radius-kontrol);
+  --font-heading: var(--font-judul);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply bg-meja font-sans text-tinta;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-meja text-isi text-tinta;
+    font-feature-settings: "tnum" 0;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-judul);
+    font-stretch: 82%;
+    font-weight: 700;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    text-underline-offset: 0.2em;
+  }
+  /* Fokus keyboard: garis tinta dengan jarak, terlihat di semua latar */
+  :focus-visible {
+    outline: 2px solid var(--color-tinta);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--color-penanda);
+  }
+  ::selection {
+    background: var(--color-penanda);
+    color: var(--color-tinta);
+  }
+}
+
+@layer components {
+  /* Lembar berkas: kertas di atas meja, tanpa bayangan */
+  .lembar {
+    background: var(--color-kertas);
+    border: 1px solid var(--color-garis);
+    border-radius: var(--radius-berkas);
+  }
+  /* Teks gaya cap berkas: judul kecil, nomor, status */
+  .cap {
+    font-family: var(--font-judul);
+    font-stretch: 78%;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .angka {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Penanda bukti: kotak kuning bersudut terpotong seperti penanda di TKP */
+  .penanda {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-penanda);
+    color: var(--color-tinta);
+    font-family: var(--font-judul);
+    font-stretch: 70%;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px);
+    border-radius: var(--radius-penanda);
+  }
+  /* Pita simulasi: garis miring tipis di tepi bawah */
+  .pita-simulasi {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      var(--color-penanda) 0 8px,
+      var(--color-tinta) 8px 16px
+    );
+  }
+}
+
+/* Gerak sorotan bukti: satu-satunya animasi, dan mati bila diminta */
+@keyframes sorot-masuk {
+  from {
+    outline-color: transparent;
+  }
+  to {
+    outline-color: var(--color-penanda);
+  }
+}
+.bukti-tersorot {
+  outline: 4px solid var(--color-penanda);
+  outline-offset: 3px;
+  animation: sorot-masuk 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
