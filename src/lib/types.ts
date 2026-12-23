@@ -89,6 +89,8 @@ export type StatusUji = "bertahan" | "lemah" | "gugur";
 export interface Argumen {
   /** P1, P2 untuk Pembela; bantahan Penguji memakai kode yang sama dengan argumen yang dibantah. */
   id: string;
+  /** Id baris argumen Pembela, dipakai saat seller menyetujui. Server memeriksa ulang kepemilikannya. */
+  uuid?: string;
   pihak: "Pembela" | "Penguji";
   isi: string;
   bukti: IdBukti[];
@@ -104,13 +106,39 @@ export interface Argumen {
 
 export type AksiSeller = "Setujui" | "Ubah" | "Tolak";
 
+/** Argumen Pembela seperti saat seller menyetujui. teksSeller null = memakai teks AI apa adanya. */
+export interface ArgumenDisetujui {
+  kode: string;
+  urutan: number;
+  dipakai: boolean;
+  teksAi: string;
+  teksSeller: string | null;
+}
+
 /** Keputusan seller atas satu pemeriksaan. */
 export interface Keputusan {
+  id: string;
   pemeriksaanId: string;
   aksi: AksiSeller;
   kekuatanSeller?: Kekuatan;
+  /** Catatan Ubah penilaian, atau alasan Tolak. */
   catatan?: string;
   waktu: string;
+  /** Hanya Setujui. */
+  argumen?: ArgumenDisetujui[];
+}
+
+export type SebabTinjau = "foto_baru" | "pemeriksaan_baru" | "argumen_diperbarui";
+
+/** Persetujuan terakhir sesi ini atas kasus, beserta apakah masih berlaku sebagai versi terbaru. */
+export interface InfoPersetujuan {
+  keputusan: Keputusan;
+  /** true: persetujuan atas pemeriksaan yang sedang tampil. false: atas pemeriksaan sebelumnya. */
+  padaPemeriksaanIni: boolean;
+  usang: boolean;
+  sebab: SebabTinjau[];
+  /** Foto yang disahkan sesudah persetujuan. */
+  fotoBaru: IdBukti[];
 }
 
 export interface PesanChat {
@@ -205,6 +233,17 @@ export interface Kasus {
   pemeriksaan: Pemeriksaan | null;
   /** Keputusan aktif pengunjung ini atas pemeriksaan di atas. */
   keputusan: Keputusan | null;
+  /**
+   * Pemeriksaan yang lebih baru dari pemeriksaan di atas tetapi belum selesai (berjalan atau gagal).
+   * Hasil selesai sebelumnya dan keputusan atasnya tetap berlaku.
+   */
+  pemeriksaanBaru: Pemeriksaan | null;
+  /** Penilaian seller dari "Ubah penilaian". Tidak pernah menimpa penilaian sistem. */
+  penilaianSeller: Kekuatan | null;
+  persetujuan: InfoPersetujuan | null;
+  /** Foto sah yang ditambahkan sesudah pemeriksaan AI di atas dimulai. */
+  fotoBelumDiperiksa: IdBukti[];
+  status: StatusKasus;
   kedaluwarsaPada: string | null;
   /** Foto yang masih bisa ditambahkan (hanya kasus milik sendiri). */
   slotFotoTersisa: number;
@@ -242,16 +281,31 @@ export type StatusKasus =
   | "Pemeriksaan berjalan"
   | "Pemeriksaan gagal"
   | "Menunggu keputusan"
+  | "Perlu ditinjau lagi"
   | "Disetujui seller"
   | "Diubah seller"
   | "Ditolak seller";
 
+export type PelakuRiwayat = "AI" | "Seller" | "Sistem";
+
 export interface CatatanRiwayat {
   id: string;
+  waktu: string;
+  pelaku: PelakuRiwayat;
+  /** true: catatan contoh bersama (simulasi), bukan keluaran AI sungguhan. */
+  simulasi: boolean;
+  aksi: string;
+  /** Perubahan teks argumen oleh seller. */
+  perubahan?: { kode: string; teksAi: string; teksSeller: string };
+}
+
+/** Riwayat satu kasus, terbaru di atas. */
+export interface RiwayatKasus {
   /** Id alamat kasus (slug atau uuid). */
   idKasus: string;
   nomorPesanan: string;
-  waktu: string;
-  pelaku: "Agen" | "Seller" | "Sistem";
-  aksi: string;
+  judul: string;
+  contoh: boolean;
+  status: StatusKasus;
+  catatan: CatatanRiwayat[];
 }

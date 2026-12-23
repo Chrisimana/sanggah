@@ -7,6 +7,7 @@ import { JENIS_FOTO_UNGGAH, LABEL_JENIS_FOTO } from "@/lib/types";
 import { MAKS_BYTE_FOTO, periksaGambar, TIPE_GAMBAR } from "@/lib/validasi-gambar";
 import { catatGalat, GalatPengguna } from "./galat";
 import { MAKS_FOTO, syaratSlotTerpakai } from "./kasus-repo";
+import { catatPerluDitinjau } from "./keputusan-repo";
 import { bacaObjek, hapusObjek, infoObjek, salinObjek, UMUR_URL_UNGGAH_DETIK, urlUnggah } from "./storage";
 
 /**
@@ -189,6 +190,7 @@ export async function konfirmasiUnggah(sesiId: string, buktiId: string) {
       pelaku: "seller",
       aksi: `Mengunggah foto B${nomorBaru} (${LABEL_JENIS_FOTO[b.jenis]})`,
     });
+    await catatPerluDitinjau(tx, b.kasusId, sesiId, `foto baru B${nomorBaru} ditambahkan`);
     return nomorBaru;
   }).catch(async (e) => {
     // Nomor gagal diberikan: buang salinan final agar tidak ada objek tanpa pemilik.

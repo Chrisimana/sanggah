@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -13,11 +14,11 @@ const TAUTAN = [
 export function Navigasi() {
   const path = usePathname();
   return (
-    <header className="border-b border-garis bg-kertas">
+    <header className="border-b border-garis bg-kertas print:hidden">
       <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-6 gap-y-2 px-[var(--spacing-halaman)] py-3">
-        <Link href="/" className="cap flex items-center gap-2 text-[1.625rem] leading-none no-underline">
-          <span aria-hidden className="penanda h-7 w-5 text-[0.75rem]" />
-          Sanggah
+        <Link href="/" className="flex items-center no-underline">
+          {/* Logo apa adanya dari public/logo (tidak digambar ulang). Nama tautan beranda = teks alternatif "Sanggah". */}
+          <Image src="/logo/logo-lengkap.svg" alt="Sanggah" width={253} height={66} loading="eager" unoptimized className="h-9 w-auto" />
         </Link>
         <nav aria-label="Utama" className="order-3 w-full sm:order-none sm:w-auto">
           <ul className="flex gap-1">

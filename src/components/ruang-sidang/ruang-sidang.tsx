@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
-import { LabelKekuatan, LabelStatusKasus } from "@/components/situs/status";
-import type { Bukti, IdBukti, Kasus, StatusKasus } from "@/lib/types";
+import { LabelStatusKasus } from "@/components/situs/status";
+import type { Bukti, IdBukti, Kasus } from "@/lib/types";
 import { formatWaktu, sisaWaktu, WAKTU_SIMULASI } from "@/lib/waktu";
 import { KonteksSorot, type NilaiSorot, type Rujukan } from "./konteks-sorot";
 import { PanelBukti } from "./panel-bukti";
 import { PanelKeputusan } from "./panel-keputusan";
 import { PanelPemeriksaan, idArgumen } from "./panel-pemeriksaan";
+import { RingkasanHasil } from "./ringkasan-hasil";
 
 function Panel({
   judul,
@@ -34,12 +35,10 @@ function Panel({
 
 export function RuangSidang({
   kasus,
-  status,
   milikSaya,
   waktuSekarang,
 }: {
   kasus: Kasus;
-  status: StatusKasus;
   milikSaya: boolean;
   /** Waktu server saat halaman dirender (ISO), untuk sisa waktu kasus pengunjung. */
   waktuSekarang: string;
@@ -130,7 +129,7 @@ export function RuangSidang({
           <dl className="flex flex-wrap gap-x-6 gap-y-2 text-kecil">
             <div>
               <dt className="text-tinta-lembut">Status</dt>
-              <dd><LabelStatusKasus status={status} /></dd>
+              <dd><LabelStatusKasus status={kasus.status} /></dd>
             </div>
             <div>
               <dt className="text-tinta-lembut">
@@ -150,31 +149,25 @@ export function RuangSidang({
                 </dd>
               </div>
             )}
-            <div className="lg:hidden">
-              <dt className="text-tinta-lembut">Kekuatan</dt>
-              <dd className="flex items-center gap-2">
-                {kasus.pemeriksaan?.kekuatan ? (
-                  <LabelKekuatan kekuatan={kasus.pemeriksaan.kekuatan} className="text-kecil" />
-                ) : (
-                  <span className="font-bold">Belum diperiksa</span>
-                )}
-                <a href="#panel-keputusan" className="underline">Ke keputusan</a>
+            <div>
+              <dt className="text-tinta-lembut">Catatan</dt>
+              <dd>
+                <Link href={`/riwayat?kasus=${kasus.id}`} className="underline">Riwayat kasus ini</Link>
               </dd>
             </div>
           </dl>
         </header>
 
+        <RingkasanHasil kasus={kasus} />
+
         <p className="sr-only" role="status" aria-live="polite">{umumkan}</p>
 
         <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)_minmax(16rem,20rem)]">
-          <Panel
-            judul="Bukti"
-            id="panel-bukti"
-            className="lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto"
-          >
+          {/* Tanpa gulir di dalam panel: satu halaman, satu gulir. Data pesanan dan chat bisa dilipat. */}
+          <Panel judul="Bukti" id="panel-bukti">
             <PanelBukti kasus={kasus} milikSaya={milikSaya} />
           </Panel>
-          <Panel judul="Pemeriksaan" id="panel-pemeriksaan">
+          <Panel judul="Pemeriksaan" id="panel-pemeriksaan" className="scroll-mt-4">
             <PanelPemeriksaan kasus={kasus} />
           </Panel>
           <Panel

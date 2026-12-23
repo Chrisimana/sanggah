@@ -7,6 +7,8 @@ export class GalatPengguna extends Error {
   constructor(
     pesan: string,
     public readonly status = 400,
+    /** true: data di layar sudah usang; klien perlu memuat ulang hasil terbaru. */
+    public readonly muatUlang = false,
   ) {
     super(pesan);
     this.name = "GalatPengguna";
@@ -24,14 +26,14 @@ export function catatGalat(konteks: string, e: unknown): string {
   return kode;
 }
 
-export type HasilAksi<T> = { ok: true; data: T } | { ok: false; pesan: string };
+export type HasilAksi<T> = { ok: true; data: T } | { ok: false; pesan: string; muatUlang?: boolean };
 
 export async function jalankanAksi<T>(konteks: string, fn: () => Promise<T>): Promise<HasilAksi<T>> {
   try {
     return { ok: true, data: await fn() };
   } catch (e) {
     unstable_rethrow(e); // sinyal internal Next (redirect, notFound, dinamis) bukan galat
-    if (e instanceof GalatPengguna) return { ok: false, pesan: e.message };
+    if (e instanceof GalatPengguna) return { ok: false, pesan: e.message, ...(e.muatUlang ? { muatUlang: true } : {}) };
     const kode = catatGalat(konteks, e);
     return { ok: false, pesan: `${PESAN_DB_TIDAK_TERSEDIA} (kode ${kode})` };
   }

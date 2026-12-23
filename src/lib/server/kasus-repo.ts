@@ -1,6 +1,6 @@
 import "server-only";
 import { rapikanAlasanLama, teksBuktiKurang } from "@/lib/agen/syarat";
-import { and, asc, desc, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { ambilDb, schema } from "@/db/klien";
 import {
   dariDbJenis,
@@ -14,15 +14,18 @@ import type {
   CatatanRiwayat,
   IdBukti,
   IdSyarat,
+  InfoPersetujuan,
   Kasus,
   KategoriRetur,
   Kekuatan,
-  Keputusan,
   Pemeriksaan,
+  RiwayatKasus,
   StatusKasus,
   SyaratBukti,
 } from "@/lib/types";
 import { tandaiMacet } from "./macet";
+import { argumenKeputusan, keadaanKeputusan, keKeputusan, syaratPemeriksaanTerlihat } from "./keputusan-repo";
+import { hitungStatusKasus } from "@/lib/keputusan";
 import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
 
@@ -41,7 +44,7 @@ export const UMUR_RESERVASI_MENIT = 60;
 
 const POLA_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-const { kasus, bukti, pemeriksaan, keputusan } = schema;
+const { kasus, bukti, pemeriksaan } = schema;
 
 export function syaratKasusTerlihat(sesiId: string | null): SQL {
   if (!sesiId) return eq(kasus.contoh, true);
@@ -49,10 +52,6 @@ export function syaratKasusTerlihat(sesiId: string | null): SQL {
     eq(kasus.contoh, true),
     and(eq(kasus.sesiId, sesiId), gt(kasus.kedaluwarsaPada, sql`now()`)),
   )!;
-}
-
-function syaratPemeriksaanTerlihat(sesiId: string | null): SQL {
-  return sesiId ? or(isNull(pemeriksaan.sesiId), eq(pemeriksaan.sesiId, sesiId))! : isNull(pemeriksaan.sesiId);
 }
 
 export const syaratSlotTerpakai = sql`(${bukti.status} = 'sah' OR (${bukti.status} = 'menunggu_unggah' AND ${bukti.dibuatPada} > now() - make_interval(mins => ${UMUR_RESERVASI_MENIT})))`;
@@ -63,48 +62,16 @@ export function idAlamat(k: { id: string; slug: string | null }) {
   return k.slug ?? k.id;
 }
 
-export function statusKasus(p: { status: string } | null, kep: Keputusan | null): StatusKasus {
-  if (!p) return "Menunggu pemeriksaan";
-  if (p.status === "menunggu") return "Menunggu pemeriksaan";
-  if (p.status === "berjalan") return "Pemeriksaan berjalan";
-  if (p.status === "gagal") return "Pemeriksaan gagal";
-  if (!kep) return "Menunggu keputusan";
-  return kep.aksi === "Setujui" ? "Disetujui seller" : kep.aksi === "Ubah" ? "Diubah seller" : "Ditolak seller";
-}
-
-/** Keputusan aktif sesi untuk beberapa pemeriksaan: baris terbaru, kecuali jika itu "batal". */
-async function keputusanAktif(sesiId: string | null, pemeriksaanIds: string[]) {
-  const peta = new Map<string, Keputusan>();
-  if (!sesiId || pemeriksaanIds.length === 0) return peta;
-  const baris = await ambilDb()
-    .selectDistinctOn([keputusan.pemeriksaanId])
-    .from(keputusan)
-    .where(and(eq(keputusan.sesiId, sesiId), inArray(keputusan.pemeriksaanId, pemeriksaanIds)))
-    .orderBy(keputusan.pemeriksaanId, desc(keputusan.dibuatPada), desc(keputusan.id));
-  for (const b of baris) {
-    if (b.aksi === "batal") continue;
-    peta.set(b.pemeriksaanId, {
-      pemeriksaanId: b.pemeriksaanId,
-      aksi: b.aksi === "setujui" ? "Setujui" : b.aksi === "ubah" ? "Ubah" : "Tolak",
-      kekuatanSeller: dariDbKekuatan(b.kekuatanSeller) ?? undefined,
-      catatan: b.catatan ?? undefined,
-      waktu: b.dibuatPada.toISOString(),
-    });
-  }
-  return peta;
-}
-
-/** Pemeriksaan terbaru yang terlihat, per kasus. */
-async function pemeriksaanTerbaru(sesiId: string | null, kasusIds: string[]) {
-  const peta = new Map<string, typeof pemeriksaan.$inferSelect>();
-  if (kasusIds.length === 0) return peta;
-  const baris = await ambilDb()
-    .selectDistinctOn([pemeriksaan.kasusId])
-    .from(pemeriksaan)
-    .where(and(inArray(pemeriksaan.kasusId, kasusIds), syaratPemeriksaanTerlihat(sesiId)))
-    .orderBy(pemeriksaan.kasusId, desc(pemeriksaan.dibuatPada), desc(pemeriksaan.id));
-  for (const b of baris) peta.set(b.kasusId, b);
-  return peta;
+/** Status kasus, keputusan, dan persetujuan untuk satu sesi. */
+async function keadaanTampil(sesiId: string | null, kasusId: string) {
+  const kd = await keadaanKeputusan(ambilDb(), sesiId, kasusId);
+  const status = hitungStatusKasus({
+    terbaru: kd.terbaru,
+    acuan: kd.acuan,
+    aktif: kd.aktif,
+    persetujuanUsang: !!kd.persetujuan?.usang,
+  });
+  return { kd, status };
 }
 
 export interface RingkasanKasus {
@@ -136,16 +103,11 @@ export async function daftarKasusUntuk(sesiId: string | null): Promise<Ringkasan
     .from(bukti)
     .where(and(inArray(bukti.kasusId, ids), eq(bukti.status, "sah")))
     .orderBy(asc(bukti.nomor));
-  const periksa = await pemeriksaanTerbaru(sesiId, ids);
-  const kep = await keputusanAktif(
-    sesiId,
-    [...periksa.values()].map((p) => p.id),
-  );
-
   return Promise.all(
     daftar.map(async (k) => {
       const milik = semuaBukti.filter((b) => b.kasusId === k.id);
-      const p = periksa.get(k.id) ?? null;
+      const { kd, status } = await keadaanTampil(sesiId, k.id);
+      const p = kd.acuan ?? kd.terbaru;
       const pertama = milik[0];
       return {
         id: idAlamat(k),
@@ -158,7 +120,7 @@ export async function daftarKasusUntuk(sesiId: string | null): Promise<Ringkasan
         jumlahBukti: milik.length,
         buktiPertama: pertama ? await keBukti(pertama) : null,
         kekuatan: p ? dariDbKekuatan(p.kekuatan) : null,
-        status: statusKasus(p, p ? (kep.get(p.id) ?? null) : null),
+        status,
       };
     }),
   );
@@ -198,7 +160,7 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
   if (!k.contoh && sesiId) await tandaiMacet(k.id);
   const db = ambilDb();
 
-  const [barisBukti, chat, slot, periksaMap, [adaAi]] = await Promise.all([
+  const [barisBukti, chat, slot, { kd, status }, [adaAi]] = await Promise.all([
     db.select().from(bukti).where(and(eq(bukti.kasusId, k.id), eq(bukti.status, "sah"))).orderBy(asc(bukti.nomor)),
     db.select().from(schema.pesanChat).where(eq(schema.pesanChat.kasusId, k.id)).orderBy(asc(schema.pesanChat.urutan)),
     k.contoh
@@ -207,7 +169,7 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
           .select({ n: sql<number>`count(*)::int` })
           .from(bukti)
           .where(and(eq(bukti.kasusId, k.id), syaratSlotTerpakai)),
-    pemeriksaanTerbaru(sesiId, [k.id]),
+    keadaanTampil(sesiId, k.id),
     // Pemeriksaan AI apa pun (juga yang gagal) mengunci foto lama.
     db
       .select({ id: pemeriksaan.id })
@@ -218,98 +180,26 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
   const milikSaya = !k.contoh && !!sesiId && k.sesiId === sesiId;
 
   const kodeBukti = new Map(barisBukti.map((b) => [b.id, `B${b.nomor}` as IdBukti]));
-  const p = periksaMap.get(k.id) ?? null;
-  let hasil: Pemeriksaan | null = null;
-  let kep: Keputusan | null = null;
-
-  if (p) {
-    const ai = p.sumber === "ai";
-    const [langkah, syarat, syaratBukti, argumen, argumenBukti, kepMap, temuan, banding] = await Promise.all([
-      db.select().from(schema.langkahAgen).where(eq(schema.langkahAgen.pemeriksaanId, p.id)).orderBy(asc(schema.langkahAgen.urutan)),
-      db.select().from(schema.hasilSyarat).where(eq(schema.hasilSyarat.pemeriksaanId, p.id)),
-      db
-        .select({ hasilSyaratId: schema.hasilSyaratBukti.hasilSyaratId, buktiId: schema.hasilSyaratBukti.buktiId })
-        .from(schema.hasilSyaratBukti)
-        .innerJoin(schema.hasilSyarat, eq(schema.hasilSyarat.id, schema.hasilSyaratBukti.hasilSyaratId))
-        .where(eq(schema.hasilSyarat.pemeriksaanId, p.id)),
-      db.select().from(schema.argumen).where(eq(schema.argumen.pemeriksaanId, p.id)).orderBy(asc(schema.argumen.urutan)),
-      db
-        .select({ argumenId: schema.argumenBukti.argumenId, buktiId: schema.argumenBukti.buktiId, urutan: schema.argumenBukti.urutan })
-        .from(schema.argumenBukti)
-        .innerJoin(schema.argumen, eq(schema.argumen.id, schema.argumenBukti.argumenId))
-        .where(eq(schema.argumen.pemeriksaanId, p.id))
-        .orderBy(asc(schema.argumenBukti.urutan)),
-      keputusanAktif(sesiId, [p.id]),
-      ai ? db.select().from(schema.temuanFoto).where(eq(schema.temuanFoto.pemeriksaanId, p.id)) : Promise.resolve([]),
-      ai
-        ? db.select().from(schema.perbandinganFoto).where(eq(schema.perbandinganFoto.pemeriksaanId, p.id)).orderBy(asc(schema.perbandinganFoto.urutan))
-        : Promise.resolve([]),
-    ]);
-    const kode1 = (id: string | null) => (id ? (kodeBukti.get(id) ?? null) : null);
-    const kodeUntuk = (ids: string[]) => ids.map((id) => kodeBukti.get(id)).filter((x): x is IdBukti => !!x);
-    hasil = {
-      id: p.id,
-      sumber: p.sumber,
-      status: dariDbStatusPemeriksaan(p.status),
-      rencana: langkah.map((l) => ({
-        urutan: l.urutan,
-        judul: l.judul,
-        hasil: l.hasil,
-        status: dariDbStatusLangkah(l.status),
-        waktu: iso(l.waktu),
-      })),
-      syarat: syarat.map(
-        (s): SyaratBukti => ({
-          idSyarat: s.idSyarat as IdSyarat,
-          status: dariDbStatusSyarat(s.status),
-          catatan: s.catatan,
-          bukti: kodeUntuk(syaratBukti.filter((x) => x.hasilSyaratId === s.id).map((x) => x.buktiId)),
-        }),
-      ),
-      argumen: argumen.map((a): Argumen => {
-        const penguji = a.pihak === "penguji";
-        const isi = penguji ? pisahIsiBantahan(a.isi) : null;
-        return {
-          id: a.kode,
-          pihak: penguji ? "Penguji" : "Pembela",
-          isi: isi ? isi.penilaian : a.isi,
-          celah: isi?.celah ?? null,
-          keteranganSistem: isi?.keteranganSistem ?? null,
-          bukti: kodeUntuk(argumenBukti.filter((x) => x.argumenId === a.id).map((x) => x.buktiId)),
-          statusUji: a.statusUji,
-          syaratKurang: a.syaratKurang as IdSyarat[],
-        };
-      }),
-      kekuatan: dariDbKekuatan(p.kekuatan),
-      alasan: p.alasan === null ? null : rapikanAlasanLama(p.alasan),
-      buktiKurang: p.buktiKurang.map(teksBuktiKurang),
-      selesaiPada: iso(p.selesaiPada),
-      kodeGalat: p.kodeGalat,
-      arah: p.arahTemuan,
-      model: p.model,
-      modelFoto: p.modelFoto,
-      temuanFoto: temuan
-        .map((t) => ({ bukti: kode1(t.buktiId), kualitas: t.kualitas, terlihat: t.terlihat, tidakPasti: t.tidakPasti }))
-        .filter((t): t is Pemeriksaan["temuanFoto"][number] => t.bukti !== null)
-        .sort((a, b) => Number(a.bukti.slice(1)) - Number(b.bukti.slice(1))),
-      perbandingan: banding.map((c) => ({
-        jenis: c.jenis,
-        hal: c.hal,
-        hasil: c.hasil,
-        buktiAwal: kode1(c.buktiAwalId),
-        buktiRetur: kode1(c.buktiReturId),
-        keterangan: c.keterangan,
-      })),
-      fotoTambahan: fotoTambahanDari(p.pengamatanFoto),
-      statusArgumen: p.statusArgumen,
-      kodeGalatArgumen: p.kodeGalatArgumen,
-      kekuatanKoordinator: dariDbKekuatan(p.kekuatanKoordinator),
-      catatanPembela: p.catatanPembela,
-      risikoPenguji: p.risikoPenguji,
-      lanjutan: p.lanjutan,
-    };
-    kep = kepMap.get(p.id) ?? null;
-  }
+  // Hasil utama: pemeriksaan selesai terbaru. Pemeriksaan lebih baru yang berjalan atau gagal tampil terpisah.
+  const utama = kd.acuan ?? kd.terbaru;
+  const baru = kd.acuan && kd.terbaru && kd.terbaru.id !== kd.acuan.id ? kd.terbaru : null;
+  const [hasil, hasilBaru] = await Promise.all([
+    utama ? bangunPemeriksaan(utama, kodeBukti) : null,
+    baru ? bangunPemeriksaan(baru, kodeBukti) : null,
+  ]);
+  const B = (n: number) => `B${n}` as IdBukti;
+  const kepAktif = kd.aktif
+    ? keKeputusan(kd.aktif, kd.aktif.aksi === "setujui" ? await argumenKeputusan(db, kd.aktif.id) : undefined)
+    : null;
+  const persetujuan: InfoPersetujuan | null = kd.persetujuan
+    ? {
+        keputusan: keKeputusan(kd.persetujuan.baris, kd.persetujuan.argumen),
+        padaPemeriksaanIni: kd.persetujuan.padaAcuan,
+        usang: kd.persetujuan.usang,
+        sebab: kd.persetujuan.sebab,
+        fotoBaru: kd.persetujuan.fotoBaru.map(B),
+      }
+    : null;
 
   return {
     id: idAlamat(k),
@@ -334,11 +224,109 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
     bukti: await Promise.all(barisBukti.map((b) => keBukti(b, milikSaya))),
     chat: chat.map((c) => ({ dari: c.dari === "pembeli" ? "Pembeli" : "Seller", isi: c.isi, waktu: iso(c.dikirimPada) })),
     pemeriksaan: hasil,
-    keputusan: kep,
+    keputusan: kepAktif,
+    pemeriksaanBaru: hasilBaru,
+    penilaianSeller: dariDbKekuatan(kd.penilaianSeller),
+    persetujuan,
+    fotoBelumDiperiksa: kd.fotoBelumDiperiksa.map(B),
+    status,
     kedaluwarsaPada: iso(k.kedaluwarsaPada),
     slotFotoTersisa: k.contoh ? 0 : Math.max(0, MAKS_FOTO - (slot[0]?.n ?? 0)),
     klaimSeller: k.klaimSeller,
     fotoTerkunci: k.contoh || !!adaAi,
+  };
+}
+
+/** Bentuk tampilan satu pemeriksaan (langkah, syarat, argumen, temuan foto). */
+export async function bangunPemeriksaan(
+  p: typeof pemeriksaan.$inferSelect,
+  kodeBukti: Map<string, IdBukti>,
+): Promise<Pemeriksaan> {
+  const db = ambilDb();
+  const ai = p.sumber === "ai";
+  const [langkah, syarat, syaratBukti, argumen, argumenBukti, temuan, banding] = await Promise.all([
+    db.select().from(schema.langkahAgen).where(eq(schema.langkahAgen.pemeriksaanId, p.id)).orderBy(asc(schema.langkahAgen.urutan)),
+    db.select().from(schema.hasilSyarat).where(eq(schema.hasilSyarat.pemeriksaanId, p.id)),
+    db
+      .select({ hasilSyaratId: schema.hasilSyaratBukti.hasilSyaratId, buktiId: schema.hasilSyaratBukti.buktiId })
+      .from(schema.hasilSyaratBukti)
+      .innerJoin(schema.hasilSyarat, eq(schema.hasilSyarat.id, schema.hasilSyaratBukti.hasilSyaratId))
+      .where(eq(schema.hasilSyarat.pemeriksaanId, p.id)),
+    db.select().from(schema.argumen).where(eq(schema.argumen.pemeriksaanId, p.id)).orderBy(asc(schema.argumen.urutan)),
+    db
+      .select({ argumenId: schema.argumenBukti.argumenId, buktiId: schema.argumenBukti.buktiId, urutan: schema.argumenBukti.urutan })
+      .from(schema.argumenBukti)
+      .innerJoin(schema.argumen, eq(schema.argumen.id, schema.argumenBukti.argumenId))
+      .where(eq(schema.argumen.pemeriksaanId, p.id))
+      .orderBy(asc(schema.argumenBukti.urutan)),
+    ai ? db.select().from(schema.temuanFoto).where(eq(schema.temuanFoto.pemeriksaanId, p.id)) : Promise.resolve([]),
+    ai
+      ? db.select().from(schema.perbandinganFoto).where(eq(schema.perbandinganFoto.pemeriksaanId, p.id)).orderBy(asc(schema.perbandinganFoto.urutan))
+      : Promise.resolve([]),
+  ]);
+  const kode1 = (id: string | null) => (id ? (kodeBukti.get(id) ?? null) : null);
+  const kodeUntuk = (ids: string[]) => ids.map((id) => kodeBukti.get(id)).filter((x): x is IdBukti => !!x);
+  return {
+    id: p.id,
+    sumber: p.sumber,
+    status: dariDbStatusPemeriksaan(p.status),
+    rencana: langkah.map((l) => ({
+      urutan: l.urutan,
+      judul: l.judul,
+      hasil: l.hasil,
+      status: dariDbStatusLangkah(l.status),
+      waktu: iso(l.waktu),
+    })),
+    syarat: syarat.map(
+      (s): SyaratBukti => ({
+        idSyarat: s.idSyarat as IdSyarat,
+        status: dariDbStatusSyarat(s.status),
+        catatan: s.catatan,
+        bukti: kodeUntuk(syaratBukti.filter((x) => x.hasilSyaratId === s.id).map((x) => x.buktiId)),
+      }),
+    ),
+    argumen: argumen.map((a): Argumen => {
+      const penguji = a.pihak === "penguji";
+      const isi = penguji ? pisahIsiBantahan(a.isi) : null;
+      return {
+        id: a.kode,
+        uuid: penguji ? undefined : a.id,
+        pihak: penguji ? "Penguji" : "Pembela",
+        isi: isi ? isi.penilaian : a.isi,
+        celah: isi?.celah ?? null,
+        keteranganSistem: isi?.keteranganSistem ?? null,
+        bukti: kodeUntuk(argumenBukti.filter((x) => x.argumenId === a.id).map((x) => x.buktiId)),
+        statusUji: a.statusUji,
+        syaratKurang: a.syaratKurang as IdSyarat[],
+      };
+    }),
+    kekuatan: dariDbKekuatan(p.kekuatan),
+    alasan: p.alasan === null ? null : rapikanAlasanLama(p.alasan),
+    buktiKurang: p.buktiKurang.map(teksBuktiKurang),
+    selesaiPada: iso(p.selesaiPada),
+    kodeGalat: p.kodeGalat,
+    arah: p.arahTemuan,
+    model: p.model,
+    modelFoto: p.modelFoto,
+    temuanFoto: temuan
+      .map((t) => ({ bukti: kode1(t.buktiId), kualitas: t.kualitas, terlihat: t.terlihat, tidakPasti: t.tidakPasti }))
+      .filter((t): t is Pemeriksaan["temuanFoto"][number] => t.bukti !== null)
+      .sort((a, b) => Number(a.bukti.slice(1)) - Number(b.bukti.slice(1))),
+    perbandingan: banding.map((c) => ({
+      jenis: c.jenis,
+      hal: c.hal,
+      hasil: c.hasil,
+      buktiAwal: kode1(c.buktiAwalId),
+      buktiRetur: kode1(c.buktiReturId),
+      keterangan: c.keterangan,
+    })),
+    fotoTambahan: fotoTambahanDari(p.pengamatanFoto),
+    statusArgumen: p.statusArgumen,
+    kodeGalatArgumen: p.kodeGalatArgumen,
+    kekuatanKoordinator: dariDbKekuatan(p.kekuatanKoordinator),
+    catatanPembela: p.catatanPembela,
+    risikoPenguji: p.risikoPenguji,
+    lanjutan: p.lanjutan,
   };
 }
 
@@ -351,34 +339,122 @@ function fotoTambahanDari(pengamatan: unknown): { permintaan: string; terkait: s
     .slice(0, 6);
 }
 
-export async function riwayatUntuk(sesiId: string | null): Promise<CatatanRiwayat[]> {
+/**
+ * Riwayat per kasus untuk satu sesi: log aktivitas, langkah agen, dan perubahan teks argumen oleh seller.
+ * Kasus milik sesi lebih dulu, lalu kasus contoh. Catatan agen pada kasus contoh adalah simulasi.
+ */
+export async function riwayatPerKasus(sesiId: string | null, hanyaKasus?: string): Promise<RiwayatKasus[]> {
+  const db = ambilDb();
   const log = schema.logAktivitas;
-  const syaratLog = sesiId
-    ? or(and(isNull(log.sesiId), eq(kasus.contoh, true)), eq(log.sesiId, sesiId))!
-    : and(isNull(log.sesiId), eq(kasus.contoh, true))!;
-  const baris = await ambilDb()
-    .select({
-      id: log.id,
-      waktu: log.dibuatPada,
-      pelaku: log.pelaku,
-      aksi: log.aksi,
-      kasusId: kasus.id,
-      slug: kasus.slug,
-      nomorPesanan: kasus.nomorPesanan,
-    })
-    .from(log)
-    .innerJoin(kasus, eq(kasus.id, log.kasusId))
-    .where(and(syaratLog, syaratKasusTerlihat(sesiId)))
-    .orderBy(desc(log.dibuatPada), desc(log.id))
-    .limit(300);
-  return baris.map((b) => ({
-    id: String(b.id),
-    idKasus: idAlamat({ id: b.kasusId, slug: b.slug }),
-    nomorPesanan: b.nomorPesanan,
-    waktu: b.waktu.toISOString(),
-    pelaku: b.pelaku === "agen" ? "Agen" : b.pelaku === "seller" ? "Seller" : "Sistem",
-    aksi: b.aksi,
-  }));
+  let daftar = await db
+    .select()
+    .from(kasus)
+    .where(syaratKasusTerlihat(sesiId))
+    .orderBy(asc(kasus.contoh), desc(kasus.dibuatPada));
+  if (hanyaKasus !== undefined) daftar = daftar.filter((k) => idAlamat(k) === hanyaKasus);
+  const ids = daftar.map((k) => k.id);
+  if (ids.length === 0) return [];
+
+  const syaratLog = sesiId ? or(isNull(log.sesiId), eq(log.sesiId, sesiId))! : isNull(log.sesiId);
+  const [barisLog, langkah, ubahan] = await Promise.all([
+    db
+      .select({ id: log.id, kasusId: log.kasusId, sesiId: log.sesiId, waktu: log.dibuatPada, pelaku: log.pelaku, aksi: log.aksi })
+      .from(log)
+      .where(and(inArray(log.kasusId, ids), syaratLog))
+      .orderBy(desc(log.dibuatPada), desc(log.id))
+      .limit(600),
+    db
+      .select({
+        id: schema.langkahAgen.id,
+        kasusId: pemeriksaan.kasusId,
+        sumber: pemeriksaan.sumber,
+        urutan: schema.langkahAgen.urutan,
+        judul: schema.langkahAgen.judul,
+        status: schema.langkahAgen.status,
+        hasil: schema.langkahAgen.hasil,
+        mulai: schema.langkahAgen.dimulaiPada,
+        selesai: schema.langkahAgen.waktu,
+      })
+      .from(schema.langkahAgen)
+      .innerJoin(pemeriksaan, eq(pemeriksaan.id, schema.langkahAgen.pemeriksaanId))
+      .where(and(inArray(pemeriksaan.kasusId, ids), syaratPemeriksaanTerlihat(sesiId))),
+    sesiId
+      ? db
+          .select({
+            id: schema.keputusanArgumen.id,
+            kasusId: pemeriksaan.kasusId,
+            waktu: schema.keputusan.dibuatPada,
+            kode: schema.keputusanArgumen.kode,
+            teksAi: schema.keputusanArgumen.teksAi,
+            teksSeller: schema.keputusanArgumen.teksSeller,
+          })
+          .from(schema.keputusanArgumen)
+          .innerJoin(schema.keputusan, eq(schema.keputusan.id, schema.keputusanArgumen.keputusanId))
+          .innerJoin(pemeriksaan, eq(pemeriksaan.id, schema.keputusan.pemeriksaanId))
+          .where(
+            and(
+              eq(schema.keputusan.sesiId, sesiId),
+              inArray(pemeriksaan.kasusId, ids),
+              isNotNull(schema.keputusanArgumen.teksSeller),
+              eq(schema.keputusanArgumen.dipakai, true),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
+
+  const LABEL_LANGKAH: Record<string, string> = {
+    selesai: "selesai",
+    gagal: "gagal",
+    berjalan: "sedang berjalan",
+    menunggu_seller: "menunggu seller",
+    menunggu: "belum dijalankan",
+  };
+
+  return Promise.all(
+    daftar.map(async (k) => {
+      const catatan: CatatanRiwayat[] = [];
+      for (const b of barisLog.filter((x) => x.kasusId === k.id)) {
+        catatan.push({
+          id: `log-${b.id}`,
+          waktu: b.waktu.toISOString(),
+          pelaku: b.pelaku === "agen" ? "AI" : b.pelaku === "seller" ? "Seller" : "Sistem",
+          simulasi: b.sesiId === null,
+          aksi: b.aksi,
+        });
+      }
+      for (const l of langkah.filter((x) => x.kasusId === k.id)) {
+        const waktu = l.selesai ?? l.mulai;
+        if (!waktu) continue; // langkah rencana yang tidak pernah dijalankan
+        catatan.push({
+          id: `langkah-${l.id}`,
+          waktu: waktu.toISOString(),
+          pelaku: "AI",
+          simulasi: l.sumber === "simulasi",
+          aksi: `Langkah ${l.urutan}, ${l.judul}: ${LABEL_LANGKAH[l.status] ?? l.status}.${l.hasil ? ` ${l.hasil}` : ""}`,
+        });
+      }
+      for (const u of ubahan.filter((x) => x.kasusId === k.id)) {
+        catatan.push({
+          id: `ubah-${u.id}`,
+          waktu: u.waktu.toISOString(),
+          pelaku: "Seller",
+          simulasi: false,
+          aksi: `Mengubah teks argumen ${u.kode} saat menyetujui`,
+          perubahan: { kode: u.kode, teksAi: u.teksAi, teksSeller: u.teksSeller! },
+        });
+      }
+      catatan.sort((a, b) => b.waktu.localeCompare(a.waktu) || b.id.localeCompare(a.id));
+      const { status } = await keadaanTampil(sesiId, k.id);
+      return {
+        idKasus: idAlamat(k),
+        nomorPesanan: k.nomorPesanan,
+        judul: k.judul,
+        contoh: k.contoh,
+        status,
+        catatan,
+      };
+    }),
+  );
 }
 
 export async function sisaKuotaSesi(sesiId: string | null): Promise<number> {

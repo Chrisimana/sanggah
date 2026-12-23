@@ -214,8 +214,14 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
         <PengunggahFoto kasusId={kasus.uuid} slotTersisa={kasus.slotFotoTersisa} />
       )}
 
-      <section aria-labelledby="judul-pesanan">
-        <h3 id="judul-pesanan" className="text-sedang">Data pesanan</h3>
+      <details open className="group">
+        <summary className="cursor-pointer list-none">
+          <h3 className="inline text-sedang">
+            Data pesanan
+            <span aria-hidden className="ml-2 font-sans text-kecil font-normal text-tinta-lembut underline group-open:hidden">Tampilkan</span>
+            <span aria-hidden className="ml-2 hidden font-sans text-kecil font-normal text-tinta-lembut underline group-open:inline">Lipat</span>
+          </h3>
+        </summary>
         <dl className="mt-2 text-kecil">
           <Baris label="Nomor pesanan" isi={kasus.nomorPesanan} />
           <Baris label="Produk" isi={p.varian ? `${p.produk} (${p.varian})` : p.produk} />
@@ -242,10 +248,16 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
           )}
           <Baris label="Batas banding" isi={`${formatWaktu(kasus.batasBanding)} WIB`} />
         </dl>
-      </section>
+      </details>
 
-      <section aria-labelledby="judul-chat">
-        <h3 id="judul-chat" className="text-sedang">Chat dengan pembeli</h3>
+      <details className="group">
+        <summary className="cursor-pointer list-none">
+          <h3 className="inline text-sedang">
+            Chat dengan pembeli <span className="angka font-normal text-tinta-lembut">({kasus.chat.length})</span>
+            <span aria-hidden className="ml-2 font-sans text-kecil font-normal text-tinta-lembut underline group-open:hidden">Tampilkan</span>
+            <span aria-hidden className="ml-2 hidden font-sans text-kecil font-normal text-tinta-lembut underline group-open:inline">Lipat</span>
+          </h3>
+        </summary>
         {kasus.chat.length === 0 && <p className="mt-2 text-kecil text-tinta-lembut">Tidak ada chat yang dicatat.</p>}
         <ol className="mt-2 space-y-2 text-kecil">
           {kasus.chat.map((c, i) => (
@@ -264,7 +276,7 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
             </li>
           ))}
         </ol>
-      </section>
+      </details>
     </div>
   );
 }

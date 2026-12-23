@@ -1,9 +1,10 @@
 "use server";
 
-import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ambilDb, schema } from "@/db/klien";
-import { keDbKekuatan } from "@/db/peta";
+import { dariDbKekuatan, keDbKekuatan } from "@/db/peta";
+import { MAKS_TEKS_ARGUMEN, teksSellerUntukDisimpan } from "@/lib/keputusan";
 import { ATURAN_SHOPEE, ATURAN_VERSI } from "@/data/aturan-shopee";
 import { DAFTAR_KEKUATAN, type KategoriRetur } from "@/lib/types";
 import { GalatPengguna, jalankanAksi, type HasilAksi } from "./galat";
@@ -13,6 +14,7 @@ import {
   MAKS_KASUS_PER_SESI,
   UMUR_KASUS_JAM,
 } from "./kasus-repo";
+import { keadaanKeputusan } from "./keputusan-repo";
 import { ambilSesiId, pastikanSesi } from "./sesi";
 
 /** Kunci advisory global untuk batas 100 kasus pengunjung aktif. */
@@ -186,19 +188,33 @@ const SkemaKeputusan = z
     aksi: z.enum(["setujui", "ubah", "tolak", "batal"]),
     kekuatanSeller: z.enum(DAFTAR_KEKUATAN as unknown as ["Kuat", "Perlu bukti", "Lemah"]).optional(),
     catatan: z.string().trim().max(300, "Catatan maksimal 300 karakter.").optional(),
+    /** Kunci per kiriman formulir dari browser: kiriman ganda dengan kunci sama tidak membuat baris baru. */
+    kunci: z.uuid(),
+    /** Hanya Setujui: semua argumen Pembela pemeriksaan ini, dipakai atau tidak, dengan teks akhirnya. */
+    argumen: z
+      .array(
+        z.object({
+          argumenId: z.uuid(),
+          dipakai: z.boolean(),
+          teks: z.string().max(2_000),
+        }),
+      )
+      .max(10)
+      .optional(),
   })
-  .refine((v) => (v.aksi === "ubah") === !!v.kekuatanSeller, "Pilih penilaian Anda.");
+  .refine((v) => (v.aksi === "ubah") === !!v.kekuatanSeller, "Pilih penilaian Anda.")
+  .refine((v) => v.aksi === "setujui" || v.argumen === undefined, "Argumen hanya dikirim saat menyetujui.");
 
 export type InputKeputusan = z.input<typeof SkemaKeputusan>;
 
-const LABEL_LOG = {
-  setujui: "Menyetujui pengajuan banding",
-  ubah: "Mengubah penilaian agen",
-  tolak: "Menolak pengajuan banding",
-  batal: "Membatalkan keputusan",
-} as const;
+const PESAN_USANG =
+  "Hasil pemeriksaan kasus ini sudah diperbarui sejak halaman dibuka. Hasil terbaru sudah dimuat; tinjau lagi sebelum memutuskan.";
 
-export async function putuskan(input: InputKeputusan): Promise<HasilAksi<null>> {
+function daftarKode(kode: string[]) {
+  return kode.length ? kode.join(", ") : "";
+}
+
+export async function putuskan(input: InputKeputusan): Promise<HasilAksi<{ keputusanId: string }>> {
   const hasil = SkemaKeputusan.safeParse(input);
   if (!hasil.success) return { ok: false, pesan: hasil.error.issues[0]?.message ?? "Isian tidak valid." };
   const d = hasil.data;
@@ -213,51 +229,118 @@ export async function putuskan(input: InputKeputusan): Promise<HasilAksi<null>> 
     if (!k) throw new GalatPengguna("Kasus tidak ditemukan.", 404);
 
     const db = ambilDb();
-    await db.transaction(async (tx) => {
-      const [p] = await tx
-        .select({ id: schema.pemeriksaan.id, status: schema.pemeriksaan.status })
-        .from(schema.pemeriksaan)
-        .where(
-          and(
-            eq(schema.pemeriksaan.id, d.pemeriksaanId),
-            eq(schema.pemeriksaan.kasusId, k.id),
-            or(isNull(schema.pemeriksaan.sesiId), eq(schema.pemeriksaan.sesiId, sesiId)),
-          ),
-        );
-      if (!p) throw new GalatPengguna("Hasil pemeriksaan tidak ditemukan.", 404);
-      if (p.status !== "selesai") throw new GalatPengguna("Pemeriksaan belum selesai, jadi belum bisa diputuskan.");
+    const keputusanId = await db.transaction(async (tx) => {
+      // Satu kunci per sesi dan kasus: keputusan, kiriman ganda, dan pemeriksaan yang selesai bersamaan berurutan.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`keputusan:${sesiId}:${k.id}`}, 0))`);
 
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${sesiId}:${p.id}`}, 0))`);
-      const [terakhir] = await tx
-        .select({ aksi: schema.keputusan.aksi })
+      const [sama] = await tx
+        .select({ id: schema.keputusan.id, pemeriksaanId: schema.keputusan.pemeriksaanId, aksi: schema.keputusan.aksi })
         .from(schema.keputusan)
-        .where(and(eq(schema.keputusan.sesiId, sesiId), eq(schema.keputusan.pemeriksaanId, p.id)))
-        .orderBy(desc(schema.keputusan.dibuatPada), desc(schema.keputusan.id))
-        .limit(1);
-      const adaAktif = !!terakhir && terakhir.aksi !== "batal";
-      if (d.aksi === "batal" && !adaAktif) throw new GalatPengguna("Belum ada keputusan untuk dibatalkan.");
-      if (d.aksi !== "batal" && adaAktif) {
-        throw new GalatPengguna("Kasus ini sudah Anda putuskan. Batalkan dulu untuk memilih ulang.");
+        .where(and(eq(schema.keputusan.sesiId, sesiId), eq(schema.keputusan.kunciPermintaan, d.kunci)));
+      if (sama) {
+        if (sama.pemeriksaanId !== d.pemeriksaanId || sama.aksi !== d.aksi) {
+          throw new GalatPengguna("Kiriman ini tidak cocok dengan keputusan sebelumnya. Muat ulang halaman lalu coba lagi.");
+        }
+        return sama.id; // kiriman ganda: hasil sama, tanpa baris baru
       }
 
-      await tx.insert(schema.keputusan).values({
-        pemeriksaanId: p.id,
-        sesiId,
-        aksi: d.aksi,
-        kekuatanSeller: d.kekuatanSeller ? keDbKekuatan(d.kekuatanSeller) : null,
-        catatan: d.catatan || null,
-      });
-      let aksi: string = LABEL_LOG[d.aksi];
-      if (d.kekuatanSeller) aksi += ` menjadi "${d.kekuatanSeller}"`;
-      if (d.catatan) aksi += `. Catatan: ${d.catatan}`;
+      // Jangan percaya data dari browser: periksa ulang bahwa pemeriksaan ini masih yang terbaru dan selesai.
+      const kd = await keadaanKeputusan(tx, sesiId, k.id);
+      const p = kd.daftar.find((x) => x.id === d.pemeriksaanId);
+      if (!p) throw new GalatPengguna("Hasil pemeriksaan tidak ditemukan.", 404);
+      if (kd.terbaru && (kd.terbaru.status === "menunggu" || kd.terbaru.status === "berjalan")) {
+        throw new GalatPengguna("Pemeriksaan AI sedang berjalan. Tunggu sampai selesai, lalu putuskan.", 409, true);
+      }
+      if (!kd.acuan || kd.acuan.id !== p.id) throw new GalatPengguna(PESAN_USANG, 409, true);
+      if (p.statusArgumen === "berjalan") {
+        throw new GalatPengguna("Pembela dan Penguji masih bekerja. Tunggu sampai selesai, lalu putuskan.", 409, true);
+      }
+      if (d.aksi === "batal" && !kd.aktif && !kd.penilaianSeller) {
+        throw new GalatPengguna("Belum ada keputusan untuk dibatalkan.", 409, true);
+      }
+
+      // Setujui: argumen harus persis argumen Pembela milik pemeriksaan ini. Teks AI diambil dari database.
+      let barisArgumen: Omit<typeof schema.keputusanArgumen.$inferInsert, "keputusanId">[] = [];
+      let teksLog = "";
+      if (d.aksi === "setujui") {
+        const milik = await tx
+          .select({ id: schema.argumen.id, kode: schema.argumen.kode, isi: schema.argumen.isi, urutan: schema.argumen.urutan })
+          .from(schema.argumen)
+          .where(and(eq(schema.argumen.pemeriksaanId, p.id), eq(schema.argumen.pihak, "pembela")))
+          .orderBy(asc(schema.argumen.urutan));
+        const kiriman = d.argumen ?? [];
+        const peta = new Map(milik.map((a) => [a.id, a]));
+        if (new Set(kiriman.map((a) => a.argumenId)).size !== kiriman.length) {
+          throw new GalatPengguna("Ada argumen yang terkirim dua kali. Muat ulang halaman lalu coba lagi.");
+        }
+        if (kiriman.some((a) => !peta.has(a.argumenId))) {
+          throw new GalatPengguna("Ada argumen yang bukan milik hasil pemeriksaan ini. Hasil terbaru sudah dimuat.", 409, true);
+        }
+        if (kiriman.length !== milik.length) throw new GalatPengguna(PESAN_USANG, 409, true);
+        const diubah: string[] = [];
+        const dipakai: string[] = [];
+        barisArgumen = [];
+        for (const [i, a] of milik.entries()) {
+          const x = kiriman.find((y) => y.argumenId === a.id)!;
+          let teksSeller: string | null = null;
+          if (x.dipakai) {
+            const t = teksSellerUntukDisimpan(a.isi, x.teks);
+            if (!t.ok) {
+              throw new GalatPengguna(
+                t.pesan === "kosong"
+                  ? `Teks argumen ${a.kode} kosong. Isi teksnya atau hapus centangnya.`
+                  : `Teks argumen ${a.kode} maksimal ${MAKS_TEKS_ARGUMEN} karakter.`,
+              );
+            }
+            teksSeller = t.teks;
+            dipakai.push(a.kode);
+            if (teksSeller) diubah.push(a.kode);
+          }
+          barisArgumen.push({ argumenId: a.id, kode: a.kode, urutan: i + 1, dipakai: x.dipakai, teksAi: a.isi, teksSeller });
+        }
+        teksLog = dipakai.length
+          ? `Menyetujui pengajuan banding dengan argumen ${daftarKode(dipakai)} dari ${milik.length}`
+          : milik.length
+            ? "Menyetujui pengajuan banding tanpa argumen (tidak ada yang dicentang)"
+            : "Menyetujui pengajuan banding tanpa argumen (Pembela tidak menyusun argumen)";
+        if (diubah.length) teksLog += `. Teks ${daftarKode(diubah)} diubah seller`;
+        if (kd.fotoBelumDiperiksa.length) {
+          teksLog += `. Foto ${kd.fotoBelumDiperiksa.map((n) => `B${n}`).join(", ")} belum diperiksa AI`;
+        }
+        if (kd.persetujuan?.usang) teksLog += ". Persetujuan ditinjau ulang";
+      } else if (d.aksi === "ubah") {
+        teksLog = `Mengubah penilaian menjadi "${d.kekuatanSeller}" (penilaian sistem tetap "${dariDbKekuatan(p.kekuatan) ?? "-"}")`;
+        if (d.catatan) teksLog += `. Catatan: ${d.catatan}`;
+      } else if (d.aksi === "tolak") {
+        teksLog = "Menolak pengajuan banding";
+        if (d.catatan) teksLog += `. Alasan: ${d.catatan}`;
+      } else {
+        teksLog = "Membatalkan keputusan dan penilaian";
+      }
+
+      const [baru] = await tx
+        .insert(schema.keputusan)
+        .values({
+          pemeriksaanId: p.id,
+          sesiId,
+          aksi: d.aksi,
+          kekuatanSeller: d.kekuatanSeller ? keDbKekuatan(d.kekuatanSeller) : null,
+          catatan: d.aksi === "ubah" || d.aksi === "tolak" ? d.catatan || null : null,
+          kunciPermintaan: d.kunci,
+        })
+        .returning({ id: schema.keputusan.id });
+      if (barisArgumen.length) {
+        await tx.insert(schema.keputusanArgumen).values(barisArgumen.map((b) => ({ ...b, keputusanId: baru.id })));
+      }
       await tx.insert(schema.logAktivitas).values({
         kasusId: k.id,
         sesiId,
         pemeriksaanId: p.id,
         pelaku: "seller",
-        aksi,
+        aksi: teksLog,
       });
+      return baru.id;
     });
-    return null;
+    return { keputusanId };
   });
 }

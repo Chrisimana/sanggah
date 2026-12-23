@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * Skema database Sanggah (tahap 3: agen Koordinator, pembacaan foto, kuota model).
+ * Skema database Sanggah (sampai migrasi 0004: argumen yang dipakai saat menyetujui).
  * Semua waktu bertipe timestamptz: Postgres menyimpannya dalam UTC.
  * Aturan Shopee TIDAK disimpan di sini; kasus hanya menyimpan aturan_id dan aturan_versi.
  */
@@ -533,6 +533,8 @@ export const keputusan = pgTable(
     aksi: aksiKeputusanEnum("aksi").notNull(),
     kekuatanSeller: kekuatanEnum("kekuatan_seller"),
     catatan: text("catatan"),
+    /** Kunci dari browser per kiriman formulir: kiriman ganda dengan kunci sama tidak membuat baris baru. */
+    kunciPermintaan: uuid("kunci_permintaan"),
     dibuatPada: dibuatPada(),
   },
   (t) => [
@@ -542,6 +544,38 @@ export const keputusan = pgTable(
       "keputusan_ubah_cek",
       sql`(${t.aksi} = 'ubah') = (${t.kekuatanSeller} IS NOT NULL)`,
     ),
+    uniqueIndex("keputusan_kunci_permintaan_uq")
+      .on(t.sesiId, t.kunciPermintaan)
+      .where(sql`${t.kunciPermintaan} IS NOT NULL`),
+  ],
+);
+
+/**
+ * Argumen Pembela pada saat seller menyetujui (hanya ditambah; UPDATE ditolak trigger).
+ * teks_ai disalin dari server, teks_seller NULL berarti seller memakai teks AI apa adanya.
+ */
+export const keputusanArgumen = pgTable(
+  "keputusan_argumen",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    keputusanId: uuid("keputusan_id")
+      .notNull()
+      .references(() => keputusan.id, { onDelete: "cascade" }),
+    argumenId: uuid("argumen_id").references(() => argumen.id, { onDelete: "cascade" }),
+    kode: text("kode").notNull(),
+    urutan: integer("urutan").notNull(),
+    dipakai: boolean("dipakai").notNull(),
+    teksAi: text("teks_ai").notNull(),
+    teksSeller: text("teks_seller"),
+    dibuatPada: dibuatPada(),
+  },
+  (t) => [
+    unique("keputusan_argumen_urutan_uq").on(t.keputusanId, t.urutan),
+    check(
+      "keputusan_argumen_teks_cek",
+      sql`${t.teksSeller} IS NULL OR char_length(${t.teksSeller}) BETWEEN 1 AND 400`,
+    ),
+    index("keputusan_argumen_keputusan_idx").on(t.keputusanId),
   ],
 );
 

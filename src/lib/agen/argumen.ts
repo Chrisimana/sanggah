@@ -184,7 +184,7 @@ Tugas: susun paling banyak 3 argumen untuk seller, HANYA dari hasil pemeriksaan 
 - Untuk argumen bahwa bagian barang tidak terlihat atau kondisinya berubah, rujuk foto sebelum dikirim DAN foto retur bila keduanya terbaca, lalu sebut apa yang terlihat di masing-masing.
 - Argumen yang hanya merujuk foto packing tidak cukup untuk kategori paket retur: sertakan foto retur.
 - Kalau tidak ada bukti yang mendukung seller, isi ada_argumen false, argumen kosong, dan jelaskan alasannya di catatan. Jangan mengarang.
-- catatan: 1 sampai 2 kalimat tentang kekuatan dan keterbatasan argumenmu.
+- catatan: 1 sampai 2 kalimat tentang foto mana yang kamu pakai dan apa keterbatasannya. Catatan tidak menilai kekuatan kasus atau argumen: jangan memakai kata kuat, lemah, perlu bukti, atau layak di catatan, karena kekuatan kasus dihitung sistem.
 - Setiap argumen 1 sampai 2 kalimat.
 
 Aturan:

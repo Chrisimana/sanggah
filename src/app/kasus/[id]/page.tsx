@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { RuangSidang } from "@/components/ruang-sidang/ruang-sidang";
 import { bacaAman } from "@/lib/server/galat";
-import { ambilKasusUntuk, statusKasus } from "@/lib/server/kasus-repo";
+import { ambilKasusUntuk } from "@/lib/server/kasus-repo";
 import { ambilSesiId } from "@/lib/server/sesi";
 
 // Satu kali baca per permintaan, dipakai bersama oleh metadata dan halaman.
@@ -27,10 +27,6 @@ export default async function HalamanRuangSidang({ params }: PageProps<"/kasus/[
   return (
     <RuangSidang
       kasus={kasus}
-      status={statusKasus(
-        kasus.pemeriksaan ? { status: kasus.pemeriksaan.status.toLowerCase() } : null,
-        kasus.keputusan,
-      )}
       milikSaya={!kasus.contoh}
       waktuSekarang={new Date().toISOString()}
     />

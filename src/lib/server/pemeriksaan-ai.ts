@@ -28,6 +28,7 @@ import { PESAN_KASUS_CONTOH_AI } from "@/lib/pesan-ai";
 import type { IdSyarat, JenisFoto, KategoriRetur, Kekuatan } from "@/lib/types";
 import { MAKS_BYTE_FOTO, periksaGambar } from "@/lib/validasi-gambar";
 import { catatGalat, GalatPengguna } from "./galat";
+import { catatPerluDitinjau } from "./keputusan-repo";
 import { cariBarisKasus } from "./kasus-repo";
 import { tandaiMacet } from "./macet";
 import { susunIsiBantahan } from "@/lib/isi-bantahan";
@@ -391,6 +392,7 @@ async function simpanHasil(
       pelaku: "agen",
       aksi: `Pemeriksaan foto dan syarat selesai. Kekuatan dari Koordinator: ${h.kekuatan}.`,
     });
+    await catatPerluDitinjau(tx, kasusId, sesiId, "pemeriksaan AI baru selesai", pemeriksaanId);
   });
 }
 
@@ -613,7 +615,7 @@ async function simpanPembelaDb(pemeriksaanId: string, kasusId: string, sesiId: s
       .update(pemeriksaan)
       .set({ catatanPembela: h.catatan, diperbaruiPada: sql`now()` })
       .where(and(eq(pemeriksaan.id, pemeriksaanId), eq(pemeriksaan.statusArgumen, "berjalan"), isNull(pemeriksaan.catatanPembela)))
-      .returning({ id: pemeriksaan.id });
+      .returning({ id: pemeriksaan.id, lanjutan: pemeriksaan.lanjutan });
     if (!p) throw new GalatAgen("batas_waktu", "Uji argumen sudah tidak berjalan.");
     for (const [i, a] of h.argumen.entries()) {
       const [baris] = await tx
@@ -630,6 +632,7 @@ async function simpanPembelaDb(pemeriksaanId: string, kasusId: string, sesiId: s
       pelaku: "agen",
       aksi: h.argumen.length ? `Pembela menyusun ${h.argumen.length} argumen.` : "Pembela: tidak ada argumen yang didukung bukti.",
     });
+    if (p.lanjutan > 0) await catatPerluDitinjau(tx, kasusId, sesiId, "hasil uji argumen diperbarui", pemeriksaanId);
   });
 }
 
@@ -653,7 +656,7 @@ async function simpanPengujiDb(
         diperbaruiPada: sql`now()`,
       })
       .where(and(eq(pemeriksaan.id, pemeriksaanId), eq(pemeriksaan.statusArgumen, "berjalan")))
-      .returning({ id: pemeriksaan.id });
+      .returning({ id: pemeriksaan.id, lanjutan: pemeriksaan.lanjutan });
     if (!p) throw new GalatAgen("batas_waktu", "Uji argumen sudah tidak berjalan.");
     const [{ n }] = await tx
       .select({ n: sql<number>`coalesce(max(${schema.argumen.urutan}), 0)::int` })
@@ -682,6 +685,7 @@ async function simpanPengujiDb(
       pelaku: "agen",
       aksi: `Penguji menguji argumen. Kekuatan akhir: ${kekuatan}.`,
     });
+    if (p.lanjutan > 0) await catatPerluDitinjau(tx, kasusId, sesiId, "hasil uji argumen diperbarui", pemeriksaanId);
   });
 }
 

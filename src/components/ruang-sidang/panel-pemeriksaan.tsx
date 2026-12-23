@@ -11,6 +11,7 @@ import {
 import { LabelSyarat } from "@/components/situs/status";
 import { LABEL_STATUS_UJI, PENJELASAN_STATUS_UJI, TEKS_TANPA_ARGUMEN } from "@/lib/pesan-ai";
 import type { Argumen, Kasus, KategoriRetur, Pemeriksaan } from "@/lib/types";
+import { catatanPembelaTampil } from "@/lib/catatan-pembela";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
 import { useSorot } from "./konteks-sorot";
@@ -162,6 +163,9 @@ function BelumAdaHasil({ kasus }: { kasus: Kasus }) {
 function BagianArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
   const ai = p.sumber === "ai";
   const idArg = [...new Set(p.argumen.map((a) => a.id))];
+  const jumlahPembela = p.argumen.filter((a) => a.pihak === "Pembela").length;
+  // Catatan yang memakai istilah penilaian kekuatan diganti kalimat netral; argumennya tidak disentuh.
+  const catatan = p.catatanPembela !== null ? catatanPembelaTampil(p.catatanPembela, jumlahPembela) : null;
   if (ai && p.statusArgumen !== "selesai" && p.argumen.length === 0 && p.catatanPembela === null) return <ArgumenBelumTersedia />;
   return (
     <section aria-labelledby="judul-argumen">
@@ -170,13 +174,13 @@ function BagianArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
         Pembela menyusun alasan banding dari bukti. Penguji mencari celahnya. Setiap klaim menunjuk nomor bukti atau syarat
         yang belum terpenuhi.{ai ? " Klaim seller dibaca sebagai pernyataan, bukan bukti." : ""}
       </p>
-      {ai && p.catatanPembela !== null && p.argumen.every((a) => a.pihak !== "Pembela") && (
+      {ai && catatan && jumlahPembela === 0 && (
         <p className="mt-3 border-l-4 border-tinta py-2 pl-4">
-          <strong>Pembela: {TEKS_TANPA_ARGUMEN}.</strong> {p.catatanPembela}
+          <strong>Pembela: {TEKS_TANPA_ARGUMEN}.</strong> {catatan.teks}
         </p>
       )}
-      {ai && p.catatanPembela !== null && p.argumen.some((a) => a.pihak === "Pembela") && (
-        <p className="mt-2 text-kecil text-tinta-lembut">Catatan Pembela: {p.catatanPembela}</p>
+      {ai && catatan && jumlahPembela > 0 && (
+        <p className="mt-2 text-kecil text-tinta-lembut">Catatan Pembela: {catatan.teks}</p>
       )}
       <div className="mt-3 space-y-4">
         {idArg.map((id) => (
@@ -216,9 +220,27 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
   const aturan = ATURAN_SHOPEE[kasus.kategori];
   const adaPendukung = kasus.bukti.some((b) => b.peran === "pendukung");
   const argumenBerjalan = ai && p.statusArgumen === "berjalan";
+  const baru = kasus.pemeriksaanBaru;
+  const baruBerjalan = !!baru && baru.status !== "Gagal";
 
   return (
     <div className="space-y-[var(--spacing-blok)]">
+      {baru && baruBerjalan && (
+        <div className="space-y-2">
+          <ProgresPemeriksaan key={baru.id} kasus={kasus} awal={baru} />
+          <p className="text-kecil text-tinta-lembut">
+            Hasil sebelumnya di bawah tetap berlaku sampai pemeriksaan ini selesai. Cetak berkas banding dinonaktifkan sementara.
+          </p>
+        </div>
+      )}
+      {baru && !baruBerjalan && (
+        <div className="space-y-2">
+          <PesanGagal p={baru} />
+          <p className="text-kecil font-bold">
+            Hasil pemeriksaan sebelumnya di bawah tetap berlaku, termasuk keputusan Anda atasnya.
+          </p>
+        </div>
+      )}
       {p.sumber === "simulasi" ? (
         <p className="text-kecil text-tinta-lembut">
           Hasil pemeriksaan ini simulasi contoh, bukan keluaran AI. Kasus contoh memakai ilustrasi, jadi tidak bisa diperiksa AI.
@@ -278,7 +300,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
 
       <BagianArgumen kasus={kasus} p={p} />
 
-      {ai && !kasus.contoh && !argumenBerjalan && <KontrolPeriksa kasus={kasus} ulang />}
+      {ai && !kasus.contoh && !argumenBerjalan && !baruBerjalan && <KontrolPeriksa kasus={kasus} ulang />}
     </div>
   );
 }
