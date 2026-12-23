@@ -13,7 +13,7 @@ import { LABEL_STATUS_UJI } from "@/lib/pesan-ai";
 import { muatBerkas } from "@/lib/server/berkas-repo";
 import { bacaAman } from "@/lib/server/galat";
 import { ambilSesiId } from "@/lib/server/sesi";
-import { LABEL_JENIS_FOTO } from "@/lib/types";
+import { namaBukti } from "@/lib/nama-bukti";
 import { formatRupiah, formatTanggal, formatWaktu } from "@/lib/waktu";
 import { AksiCetak, FotoBerkas, PenyediaFoto, TombolSalin } from "./klien";
 
@@ -98,12 +98,12 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
   const kurang = syaratBelumTerpenuhi(p.syarat).map(
     (s) => `${namaSyarat(kasus.kategori, s.idSyarat)} (${s.status})`,
   );
-  const fotoUrl = kasus.bukti.filter((b) => b.url).map((b) => b.id);
+  const fotoUrl = kasus.bukti.filter((b) => b.url);
   const tidakDipakai = (setuju.keputusan.argumen ?? []).filter((a) => !a.dipakai);
   const catatanPembela = p.catatanPembela !== null ? catatanPembelaTampil(p.catatanPembela, pembela.length).teks : null;
 
   return (
-    <PenyediaFoto ids={fotoUrl}>
+    <PenyediaFoto ids={fotoUrl.map((b) => b.id)} tautan={fotoUrl.map((b) => b.url!)}>
       <div className="mx-auto max-w-[52rem] px-[var(--spacing-halaman)] py-8 print:max-w-none print:p-0">
         {kembali}
         <div className="mt-3 space-y-3 print:hidden">
@@ -241,20 +241,17 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
               <ul className="berkas-galeri mt-2 grid gap-4 sm:grid-cols-2">
                 {kasus.bukti.map((b) => {
                   const belum = fotoBelumDiperiksa.includes(b.id);
-                  const label = LABEL_JENIS_FOTO[b.jenis];
                   return (
                     <li key={b.id} className="berkas-figur">
                       <figure>
-                        <div className="relative">
-                          <FotoBerkas b={b} />
-                          <Penanda id={b.id} className="absolute top-1.5 left-1.5" />
-                        </div>
-                        <figcaption className="mt-1 text-kecil">
-                          <span className="font-bold">{b.id}. {label}</span>
-                          {b.judul.trim().toLowerCase() !== label.toLowerCase() && <>: {b.judul}</>}
-                          {b.sumber === "Pembeli" && <> (dari pembeli)</>}
-                          {belum && <span className="ml-1 border border-tinta px-1 font-bold">Belum diperiksa AI</span>}
+                        {/* Penanda di atas foto, tidak menimpa isi foto. */}
+                        <figcaption className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-kecil">
+                          <Penanda id={b.id} ukuran="kecil" />
+                          <span className="font-bold">{namaBukti(b.jenis, b.judul)}</span>
+                          {b.sumber === "Pembeli" && <span>(dari pembeli)</span>}
+                          {belum && <span className="border border-tinta px-1 font-bold">Belum diperiksa AI</span>}
                         </figcaption>
+                        <FotoBerkas b={b} />
                       </figure>
                     </li>
                   );

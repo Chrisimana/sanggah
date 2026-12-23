@@ -105,3 +105,21 @@ export function teksSellerUntukDisimpan(
 export function dipakaiBawaan(statusUji: "bertahan" | "lemah" | "gugur" | null | undefined): boolean {
   return statusUji !== "gugur";
 }
+
+/** Label tombol kirim saat menyetujui. Tanpa argumen ditulis kata-kata, bukan "0 argumen". */
+export function teksTombolSetujui(kuat: boolean, jumlahDicentang: number): string {
+  const awal = kuat ? "Setujui" : "Tetap setujui";
+  return jumlahDicentang === 0 ? `${awal} tanpa argumen` : `${awal} dengan ${jumlahDicentang} argumen`;
+}
+
+/** Ringkasan celah Penguji: kalimat pertama, paling banyak 160 karakter. */
+export function ringkasCelah(teks: string, maks = 160): { ringkas: string; terpotong: boolean } {
+  const rata = teks.replace(/\s+/g, " ").trim();
+  const kalimat = rata.match(/^.+?[.?!](?=\s|$)/)?.[0] ?? rata;
+  let ringkas = kalimat;
+  if (ringkas.length > maks) {
+    const potong = ringkas.slice(0, maks);
+    ringkas = `${potong.slice(0, Math.max(potong.lastIndexOf(" "), 1)).replace(/[,;:]$/, "")}…`;
+  }
+  return { ringkas, terpotong: ringkas !== rata };
+}

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { Ilustrasi } from "@/components/ilustrasi/ilustrasi";
 import { Penanda } from "@/components/situs/penanda";
@@ -5,6 +6,7 @@ import { LabelKekuatan, LabelSyarat } from "@/components/situs/status";
 import { buttonVariants } from "@/components/ui/button";
 import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
 import { kasusContoh } from "@/data/kasus-contoh";
+import { LABEL_STATUS_UJI } from "@/lib/pesan-ai";
 import { cn } from "@/lib/utils";
 
 const kasusDemo = kasusContoh[0];
@@ -26,11 +28,13 @@ function CuplikanKasus() {
       </figcaption>
       <div className="grid gap-[var(--spacing-panel)] p-[var(--spacing-panel)] sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <div>
-          <div className="relative border-[6px] border-kertas ring-1 ring-garis">
+          <p className="flex items-start gap-2">
+            <Penanda id={b1.id} ukuran="besar" className="shrink-0" />
+            <span className="pt-2.5 font-bold leading-snug">{b1.judul}</span>
+          </p>
+          <div className="mt-1.5 border-[6px] border-kertas ring-1 ring-garis">
             <Ilustrasi jenis={b1.ilustrasi} label={b1.keterangan} className="aspect-[4/3]" />
-            <Penanda id={b1.id} ukuran="besar" className="absolute top-1.5 left-1.5" />
           </div>
-          <p className="mt-1.5 font-bold">{b1.judul}</p>
           <p className="flex flex-wrap gap-1.5 pt-2">
             {k.bukti.slice(1).map((b) => (
               <Penanda key={b.id} id={b.id} ukuran="kecil" />
@@ -67,8 +71,29 @@ function CuplikanKasus() {
               </p>
             </blockquote>
             <blockquote className="ml-4 border-l-4 border-dashed border-tinta-lembut pl-3">
-              <p className="cap text-isi">Penguji membantah {penguji.id}</p>
-              <p>{penguji.isi}</p>
+              <p className="cap text-isi">
+                Penguji membantah {penguji.id}
+                {penguji.statusUji && (
+                  <span
+                    className={cn(
+                      "ml-2 border px-1.5 text-kecil",
+                      penguji.statusUji === "bertahan" && "border-kuat text-kuat",
+                      penguji.statusUji === "lemah" && "border-perlu text-perlu",
+                      penguji.statusUji === "gugur" && "border-lemah text-lemah",
+                    )}
+                  >
+                    {LABEL_STATUS_UJI[penguji.statusUji]}
+                  </span>
+                )}
+              </p>
+              {penguji.celah && (
+                <p>
+                  <span className="font-bold">Celah:</span> {penguji.celah}
+                </p>
+              )}
+              <p className={cn(penguji.celah && "mt-1")}>
+                <span className="font-bold">Penilaian:</span> {penguji.isi}
+              </p>
               <p className="mt-1 flex items-center gap-1.5 text-tinta-lembut">
                 Bukti:
                 {penguji.bukti.map((id) => (
@@ -130,6 +155,15 @@ export default function Beranda() {
     <>
       <section className="mx-auto grid max-w-[90rem] items-start gap-8 px-[var(--spacing-halaman)] pt-10 pb-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-12 lg:pt-14">
         <div className="lg:pt-4">
+          {/* Logo lengkap apa adanya dari public/logo, cukup besar agar taglinenya terbaca. */}
+          <Image
+            src="/logo/logo-lengkap.svg"
+            alt="Sanggah: Uji bukti sebelum banding"
+            width={253}
+            height={66}
+            unoptimized
+            className="mb-6 h-auto w-[15.8rem] sm:w-[19rem]"
+          />
           <h1 className="text-judul">Uji bukti banding retur sebelum Anda mengajukannya.</h1>
           <p className="mt-5 max-w-[34rem] text-sedang leading-normal text-tinta-lembut">
             Sanggah memeriksa foto retur terhadap syarat bukti Shopee, lalu membantah alasan banding

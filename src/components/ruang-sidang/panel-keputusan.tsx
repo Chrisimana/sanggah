@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { LabelKekuatan, SkalaKekuatan } from "@/components/situs/status";
 import { namaSyaratDariKode } from "@/data/aturan-shopee";
 import { CATATAN_SARAN, SARAN_AKHIR } from "@/lib/agen/syarat";
-import { dipakaiBawaan, kalimatTinjau } from "@/lib/keputusan";
+import { dipakaiBawaan, kalimatTinjau, teksTombolSetujui } from "@/lib/keputusan";
 import { PESAN_UJI_ARGUMEN_BELUM_SELESAI } from "@/lib/pesan-ai";
 import { putuskan } from "@/lib/server/aksi-kasus";
 import type { Kasus, Kekuatan, Keputusan } from "@/lib/types";
@@ -352,11 +352,7 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
             )}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={sedang || adaKosong}>
-                {sedang
-                  ? "Menyimpan…"
-                  : kuat
-                    ? `Setujui dengan ${dicentang.length} argumen`
-                    : `Tetap setujui dengan ${dicentang.length} argumen`}
+                {sedang ? "Menyimpan…" : teksTombolSetujui(kuat, dicentang.length)}
               </Button>
               <Button type="button" variant="ghost" onClick={() => setMode(null)} disabled={sedang}>
                 Kembali

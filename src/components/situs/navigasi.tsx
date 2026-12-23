@@ -16,9 +16,11 @@ export function Navigasi() {
   return (
     <header className="border-b border-garis bg-kertas print:hidden">
       <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-6 gap-y-2 px-[var(--spacing-halaman)] py-3">
-        <Link href="/" className="flex items-center no-underline">
-          {/* Logo apa adanya dari public/logo (tidak digambar ulang). Nama tautan beranda = teks alternatif "Sanggah". */}
-          <Image src="/logo/logo-lengkap.svg" alt="Sanggah" width={253} height={66} loading="eager" unoptimized className="h-9 w-auto" />
+        <Link href="/" className="flex items-center gap-2 no-underline">
+          {/* Ikon logo apa adanya dari public/logo (tidak digambar ulang). Tagline logo lengkap terlalu kecil di header,
+              jadi header memakai ikon dan nama; logo lengkap dipakai di beranda dengan ukuran besar. */}
+          <Image src="/logo/ikon.svg" alt="" width={64} height={64} loading="eager" unoptimized className="size-9" />
+          <span className="cap text-[1.625rem] leading-none text-tinta">Sanggah</span>
         </Link>
         <nav aria-label="Utama" className="order-3 w-full sm:order-none sm:w-auto">
           <ul className="flex gap-1">

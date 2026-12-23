@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { kelasKontrol } from "@/components/ui/input";
 import { Ilustrasi } from "@/components/ilustrasi/ilustrasi";
 import { Penanda } from "@/components/situs/penanda";
+import { sudahTermuat } from "@/lib/nama-bukti";
 import { PengunggahFoto } from "@/components/unggah/pengunggah-foto";
 import { JENIS_FOTO_UNGGAH, LABEL_JENIS_FOTO, type Bukti, type JenisFoto, type Kasus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -103,7 +104,9 @@ function KartuBukti({ b, utama, bisaUbah }: { b: Bukti; utama: boolean; bisaUbah
   const labelPeran =
     b.peran === "syarat" ? "Bukti syarat" : b.peran === "pendukung" ? "Bukti pendukung" : LABEL_JENIS_FOTO[b.jenis];
   // Judul bawaan foto unggahan sama dengan jenisnya ("Foto packing"); jangan ditulis dua kali.
-  const tampilPeran = labelPeran.trim().toLowerCase() !== b.judul.trim().toLowerCase();
+  const tampilPeran = !sudahTermuat(b.judul, labelPeran);
+  // Keterangan foto unggahan sama dengan judulnya; kotak sorot hanya menampilkannya bila berisi hal baru.
+  const tampilKeterangan = !sudahTermuat(b.judul, b.keterangan);
   const aktif = terpilih === b.id;
   const daftarRujukan = rujukan[b.id] ?? [];
   return (
@@ -115,9 +118,14 @@ function KartuBukti({ b, utama, bisaUbah }: { b: Bukti; utama: boolean; bisaUbah
         className="block w-full text-left"
       >
         <span className="sr-only">Sorot bukti {b.id}. </span>
+        {/* Penanda di atas foto, bukan menimpanya: tulisan penting di foto (misalnya di resi) tetap terlihat. */}
+        <span className="flex items-start gap-2">
+          <Penanda id={b.id} ukuran={utama ? "besar" : "sedang"} className="shrink-0" />
+          <span className={cn("block font-bold leading-snug", utama ? "pt-2.5" : "pt-1")}>{b.judul}</span>
+        </span>
         <span
           className={cn(
-            "relative block overflow-hidden border-[6px] border-kertas bg-kertas ring-1 ring-garis",
+            "relative mt-1.5 block overflow-hidden border-[6px] border-kertas bg-kertas ring-1 ring-garis",
             aktif && "bukti-tersorot",
           )}
         >
@@ -137,10 +145,8 @@ function KartuBukti({ b, utama, bisaUbah }: { b: Bukti; utama: boolean; bisaUbah
               Foto tidak tersedia
             </span>
           )}
-          <Penanda id={b.id} ukuran={utama ? "besar" : "sedang"} className="absolute top-1.5 left-1.5" />
         </span>
-        <span className="mt-1.5 block font-bold leading-snug">{b.judul}</span>
-        <span className="mt-0.5 flex flex-wrap gap-x-2 text-kecil text-tinta-lembut">
+        <span className="mt-1 flex flex-wrap gap-x-2 text-kecil text-tinta-lembut">
           {tampilPeran && <span>{labelPeran}</span>}
           {b.kualitas === "Buram" && <span className="font-bold text-perlu">Buram</span>}
           {b.sumber === "Pembeli" && <span>Dari pembeli</span>}
@@ -149,9 +155,9 @@ function KartuBukti({ b, utama, bisaUbah }: { b: Bukti; utama: boolean; bisaUbah
       {bisaUbah && b.uuid && <UbahBukti b={b} />}
       {aktif && (
         <div className="mt-2 border-l-4 border-penanda bg-penanda-muda px-2 py-1.5 text-kecil">
-          <p>{b.keterangan}</p>
+          {tampilKeterangan && <p>{b.keterangan}</p>}
           {daftarRujukan.length > 0 ? (
-            <p className="mt-1">
+            <p className={cn(tampilKeterangan && "mt-1")}>
               <span className="font-bold">Dirujuk oleh: </span>
               {daftarRujukan.map((r, i) => (
                 <span key={r.target + i}>
@@ -163,7 +169,7 @@ function KartuBukti({ b, utama, bisaUbah }: { b: Bukti; utama: boolean; bisaUbah
               ))}
             </p>
           ) : (
-            <p className="mt-1">Belum dirujuk oleh argumen mana pun.</p>
+            <p className={cn(tampilKeterangan && "mt-1")}>Belum dirujuk oleh argumen mana pun.</p>
           )}
         </div>
       )}

@@ -4,7 +4,7 @@
  */
 
 import type { ArgumenDisetujui, IdBukti, JenisFoto, StatusSyarat } from "./types";
-import { LABEL_JENIS_FOTO } from "./types";
+import { namaBukti } from "./nama-bukti";
 
 export interface MasukanTeksBanding {
   nomorPesanan: string;
@@ -50,9 +50,7 @@ export function susunTeksBanding(m: MasukanTeksBanding): string {
     baris.push("");
     baris.push("Foto bukti terlampir:");
     for (const b of m.bukti) {
-      const label = LABEL_JENIS_FOTO[b.jenis];
-      const judul = b.judul.trim().toLowerCase() === label.toLowerCase() ? "" : `, ${b.judul.trim()}`;
-      baris.push(`- ${b.id}: ${label}${judul}`);
+      baris.push(`- ${b.id}: ${namaBukti(b.jenis, b.judul)}`);
     }
   }
   return baris.join("\n");

@@ -1,11 +1,20 @@
-import type { KasusContoh } from "@/lib/types";
+import { ATURAN_SHOPEE } from "@/data/aturan-shopee";
+import { hitungArah, hitungKekuatan, kalimatArah, LABEL_ARAH } from "@/lib/agen/arah";
+import { daftarBuktiKurang, kalimatStatusSyarat, kekuatanAkhir, type SyaratTernilai } from "@/lib/agen/syarat";
+import { LABEL_STATUS_UJI, TEKS_TANPA_ARGUMEN } from "@/lib/pesan-ai";
+import type { Argumen, KasusContoh, LangkahContoh, SpekKasusContoh } from "@/lib/types";
 
 /**
- * KASUS SINTETIS untuk simulasi. Semua nama, nomor pesanan, resi, harga,
- * dan hasil agen di sini dibuat-buat. Bukan data pembeli asli dan bukan keluaran AI.
+ * KASUS SINTETIS untuk simulasi. Semua nama, nomor pesanan, resi, harga, dan hasil agen di sini dibuat-buat.
+ * Bukan data pembeli asli dan bukan keluaran AI.
+ *
+ * Hasilnya mengikuti alur agen asli: rencana, pesanan dan chat, syarat, foto, penilaian syarat, Pembela, Penguji.
+ * Yang ditulis tangan hanya bagian yang pada agen asli ditulis model (penilaian syarat, penjelasan, argumen,
+ * bantahan). Arah temuan, kekuatan, alasan, bukti kurang, dan ringkasan langkah disusun kode dengan fungsi yang
+ * sama seperti agen asli. tests/kasus-contoh.test.mts memeriksa aturan Pembela dan Penguji atas data ini.
  */
 
-export const kasusContoh: KasusContoh[] = [
+const spek: SpekKasusContoh[] = [
   {
     id: "sim-0412",
     nomorPesanan: "SIM-2612-0412",
@@ -13,6 +22,7 @@ export const kasusContoh: KasusContoh[] = [
     kategori: "tidak-lengkap",
     alasanPembeli: "Botol penyok di bagian bawah",
     batasBanding: "2026-12-24T17:00:00+07:00",
+    klaimSeller: "Tutup botol tidak ada di paket retur",
     pesanan: {
       produk: "Botol minum baja 750 ml",
       varian: "Hijau lumut",
@@ -37,8 +47,7 @@ export const kasusContoh: KasusContoh[] = [
       {
         id: "B2",
         judul: "Isi paket dijajarkan",
-        keterangan:
-          "Isi paket retur di atas meja: satu badan botol. Tempat tutup kosong.",
+        keterangan: "Isi paket retur di atas meja: satu badan botol. Tempat tutup kosong.",
         peran: "syarat",
         kualitas: "Jelas",
         ilustrasi: "botol-isi-paket",
@@ -57,8 +66,7 @@ export const kasusContoh: KasusContoh[] = [
       {
         id: "B4",
         judul: "Foto packing saat dikirim",
-        keterangan:
-          "Foto saat packing pesanan: botol lengkap dengan tutup di dalam kardus.",
+        keterangan: "Foto saat packing pesanan: botol lengkap dengan tutup di dalam kardus.",
         peran: "pendukung",
         kualitas: "Jelas",
         ilustrasi: "botol-packing",
@@ -66,50 +74,27 @@ export const kasusContoh: KasusContoh[] = [
       },
     ],
     chat: [
-      {
-        dari: "Pembeli",
-        isi: "Kak, botolnya penyok di bagian bawah. Saya kembalikan ya.",
-        waktu: "2026-12-13T19:32:00+07:00",
-      },
-      {
-        dari: "Seller",
-        isi: "Baik, Kak. Mohon dikirim kembali lengkap dengan tutupnya.",
-        waktu: "2026-12-13T20:01:00+07:00",
-      },
-      {
-        dari: "Pembeli",
-        isi: "Oke, Kak.",
-        waktu: "2026-12-13T20:03:00+07:00",
-      },
+      { dari: "Pembeli", isi: "Kak, botolnya penyok di bagian bawah. Saya kembalikan ya.", waktu: "2026-12-13T19:32:00+07:00" },
+      { dari: "Seller", isi: "Baik, Kak. Mohon dikirim kembali lengkap dengan tutupnya.", waktu: "2026-12-13T20:01:00+07:00" },
+      { dari: "Pembeli", isi: "Oke, Kak.", waktu: "2026-12-13T20:03:00+07:00" },
     ],
-    rencana: [
+    mulai: "2026-12-20T14:30:00+07:00",
+    perbandingan: [
       {
-        urutan: 1,
-        judul: "Cocokkan kategori retur",
-        hasil: "Paket retur diterima tanpa tutup. Kategori: barang retur tidak lengkap.",
-        status: "Selesai",
-        waktu: "2026-12-20T14:30:00+07:00",
+        jenis: "kelengkapan",
+        hal: "Tutup botol",
+        hasil: "berbeda",
+        buktiAwal: "B4",
+        buktiRetur: "B2",
+        keterangan: "Tutup terpasang di B4, tidak terlihat di foto retur B2.",
       },
       {
-        urutan: 2,
-        judul: "Cek syarat bukti",
-        hasil: "Tiga syarat foto terpenuhi oleh B1, B2, dan B3.",
-        status: "Selesai",
-        waktu: "2026-12-20T14:31:00+07:00",
-      },
-      {
-        urutan: 3,
-        judul: "Uji argumen",
-        hasil: "Penguji mengajukan dua bantahan. Keduanya terjawab oleh bukti.",
-        status: "Selesai",
-        waktu: "2026-12-20T14:33:00+07:00",
-      },
-      {
-        urutan: 4,
-        judul: "Serahkan ke seller",
-        hasil: "Menunggu keputusan seller.",
-        status: "Menunggu seller",
-        waktu: "2026-12-20T14:33:00+07:00",
+        jenis: "jumlah",
+        hal: "Badan botol",
+        hasil: "sama",
+        buktiAwal: "B4",
+        buktiRetur: "B2",
+        keterangan: "Satu badan botol di B4 dan di B2.",
       },
     ],
     syarat: [
@@ -123,7 +108,7 @@ export const kasusContoh: KasusContoh[] = [
         idSyarat: "jumlah-barang",
         status: "Terpenuhi",
         bukti: ["B2"],
-        catatan: "Satu badan botol, tutup tidak ada.",
+        catatan: "Satu badan botol. Tutup tidak terlihat di foto retur.",
       },
       {
         idSyarat: "resi-retur",
@@ -132,36 +117,41 @@ export const kasusContoh: KasusContoh[] = [
         catatan: "Nomor resi terbaca dan sama dengan label di B1.",
       },
     ],
-    argumen: [
+    penjelasan: "Label resi di sisi kardus B1 sama dengan resi B3. Tutup terlihat di foto packing B4, tetapi tidak terlihat di foto retur B1 dan B2.",
+    pembela: [
       {
-        id: "P1",
-        pihak: "Pembela",
-        isi: "Paket retur diterima tanpa tutup botol. B1 memperlihatkan isi kardus saat pertama dibuka, dan B2 memperlihatkan hanya badan botol yang kembali.",
-        bukti: ["B1", "B2"],
+        kode: "P1",
+        isi: "Di foto packing B4 botol terpasang tutup, sedangkan di foto retur B2 hanya badan botol yang terlihat dan tempat tutup kosong.",
+        bukti: ["B4", "B2"],
       },
       {
-        id: "P1",
-        pihak: "Penguji",
-        isi: "Apakah B1 benar diambil saat paket retur diterima, bukan setelahnya? Label resi di sisi kardus B1 sama dengan B3, jadi kardus ini memang paket retur tersebut.",
+        kode: "P2",
+        isi: "Kardus di B1 adalah paket retur pesanan ini: label resi di sisinya sama dengan resi B3, dan di dalamnya hanya ada badan botol tanpa tutup.",
         bukti: ["B1", "B3"],
       },
+    ],
+    catatanPembela:
+      "Argumen memakai B1, B2, dan B3 sebagai foto paket retur, dengan B4 sebagai pembanding. Foto tidak menunjukkan jam berapa kardus dibuka.",
+    bantahan: [
       {
-        id: "P2",
-        pihak: "Pembela",
-        isi: "Saat dikirim, botol lengkap dengan tutup.",
-        bukti: ["B4"],
+        kode: "P1",
+        status: "bertahan",
+        celah: "B4 diambil sebelum paket dikirim, jadi tidak menunjukkan isi paket saat sampai di pembeli. Apakah tutup mungkin terlepas di dalam kardus retur dan tidak ikut terfoto di B2?",
+        penilaian: "Di B1 isi kardus retur terlihat saat dibuka dan tutup juga tidak terlihat di sana. Pembanding B4 dan B2 konsisten, jadi argumen ini bertahan.",
+        bukti: ["B1", "B2", "B4"],
+        syaratKurang: [],
       },
       {
-        id: "P2",
-        pihak: "Penguji",
-        isi: "B4 hanya bukti pendukung, bukan syarat resmi. Pakai sebagai pelengkap, jangan sebagai alasan utama. Tulis banding secara netral: tutup tidak ada di paket retur, tanpa menyebut penyebabnya.",
-        bukti: ["B4"],
+        kode: "P2",
+        status: "lemah",
+        celah: "Label yang sama hanya menunjukkan kardusnya, bukan bahwa B1 difoto sebelum isi kardus disentuh. Foto tidak memuat waktu pembukaan.",
+        penilaian: "Kecocokan label B1 dan resi B3 menguatkan hubungan kardus dengan pesanan, tetapi tanpa foto atau video saat kardus pertama dibuka, argumen ini hanya pelengkap.",
+        bukti: ["B1", "B3"],
+        syaratKurang: [],
       },
     ],
-    kekuatan: "Kuat",
-    alasan:
-      "Ketiga syarat bukti untuk barang retur tidak lengkap terpenuhi dan saling cocok. Label di B1 sama dengan resi B3, dan B2 memperlihatkan tutup tidak ada. Bantahan Penguji tidak menemukan celah yang belum terjawab.",
-    buktiKurang: [],
+    risiko:
+      "Shopee bisa meminta bukti saat paket retur pertama dibuka, misalnya video pembukaan paket. Pernyataan seller bahwa tutup tidak ada di paket retur tetap pernyataan, bukan bukti.",
   },
   {
     id: "sim-0587",
@@ -170,6 +160,7 @@ export const kasusContoh: KasusContoh[] = [
     kategori: "berbeda-dipakai",
     alasanPembeli: "Ukuran terlalu kecil",
     batasBanding: "2026-12-23T12:00:00+07:00",
+    klaimSeller: "Sol sepatu kotor dan ujungnya terlipat saat paket retur dibuka",
     pesanan: {
       produk: "Sepatu lari kanvas",
       varian: "Ukuran 41, abu-abu",
@@ -184,8 +175,7 @@ export const kasusContoh: KasusContoh[] = [
       {
         id: "B1",
         judul: "Kemasan paket retur saat diterima",
-        keterangan:
-          "Foto kotak sepatu di dalam plastik paket retur. Gambar buram, label resi pada kemasan tidak terbaca.",
+        keterangan: "Foto kotak sepatu di dalam plastik paket retur. Gambar buram, label resi pada kemasan tidak terbaca.",
         peran: "syarat",
         kualitas: "Buram",
         ilustrasi: "sepatu-paket-retur",
@@ -213,8 +203,7 @@ export const kasusContoh: KasusContoh[] = [
       {
         id: "B4",
         judul: "Sol sepatu kiri",
-        keterangan:
-          "Bagian bawah sepatu kiri: ada noda tanah di alur sol dan lipatan di ujung depan.",
+        keterangan: "Bagian bawah sepatu kiri: ada noda tanah di alur sol dan lipatan di ujung depan.",
         peran: "pendukung",
         kualitas: "Jelas",
         ilustrasi: "sepatu-sol",
@@ -231,45 +220,18 @@ export const kasusContoh: KasusContoh[] = [
       },
     ],
     chat: [
-      {
-        dari: "Pembeli",
-        isi: "Kak, ukurannya kekecilan. Mau retur bisa?",
-        waktu: "2026-12-11T08:02:00+07:00",
-      },
-      {
-        dari: "Seller",
-        isi: "Bisa, Kak. Pastikan sepatu belum dipakai di luar ruangan ya.",
-        waktu: "2026-12-11T08:30:00+07:00",
-      },
+      { dari: "Pembeli", isi: "Kak, ukurannya kekecilan. Mau retur bisa?", waktu: "2026-12-11T08:02:00+07:00" },
+      { dari: "Seller", isi: "Bisa, Kak. Pastikan sepatu belum dipakai di luar ruangan ya.", waktu: "2026-12-11T08:30:00+07:00" },
     ],
-    rencana: [
+    mulai: "2026-12-19T17:10:00+07:00",
+    perbandingan: [
       {
-        urutan: 1,
-        judul: "Cocokkan kategori retur",
-        hasil: "Sepatu kembali dengan sol bernoda. Kategori: barang retur berbeda atau sudah dipakai.",
-        status: "Selesai",
-        waktu: "2026-12-19T17:10:00+07:00",
-      },
-      {
-        urutan: 2,
-        judul: "Cek syarat bukti",
-        hasil: "Dua syarat terpenuhi. Foto kemasan saat diterima (B1) buram.",
-        status: "Selesai",
-        waktu: "2026-12-19T17:12:00+07:00",
-      },
-      {
-        urutan: 3,
-        judul: "Uji argumen",
-        hasil: "Penguji menemukan satu celah: hubungan antara kemasan, resi, dan kondisi sepatu belum terbukti.",
-        status: "Selesai",
-        waktu: "2026-12-19T17:15:00+07:00",
-      },
-      {
-        urutan: 4,
-        judul: "Serahkan ke seller",
-        hasil: "Menunggu keputusan seller.",
-        status: "Menunggu seller",
-        waktu: "2026-12-19T17:15:00+07:00",
+        jenis: "kondisi",
+        hal: "Sol sepatu kiri",
+        hasil: "berbeda",
+        buktiAwal: "B5",
+        buktiRetur: "B4",
+        keterangan: "Sol bersih di B5. Di B4 ada noda tanah di alur sol dan lipatan di ujung depan.",
       },
     ],
     syarat: [
@@ -292,38 +254,41 @@ export const kasusContoh: KasusContoh[] = [
         catatan: "Nomor resi terbaca.",
       },
     ],
-    argumen: [
+    penjelasan: "Sol di foto packing B5 bersih, sedangkan di B4 ada noda tanah dan lipatan di ujung depan. Foto kemasan B1 buram, sehingga label resi pada kemasan tidak terbaca.",
+    pembela: [
       {
-        id: "P1",
-        pihak: "Pembela",
-        isi: "Sol kiri bernoda tanah dan ujung depannya terlipat. Ini tanda sepatu sudah dipakai di luar ruangan.",
-        bukti: ["B4"],
+        kode: "P1",
+        isi: "Di foto packing B5 sol sepatu bersih, sedangkan di foto retur B4 alur sol kiri bernoda tanah dan ujung depannya terlipat.",
+        bukti: ["B5", "B4"],
       },
       {
-        id: "P1",
-        pihak: "Penguji",
-        isi: "B5 memperlihatkan sol bersih saat packing, tetapi itu bukti pendukung. Tanpa B1 yang jelas, belum terbukti noda sudah ada saat paket retur diterima.",
-        bukti: ["B5", "B1"],
+        kode: "P2",
+        isi: "Resi paket retur di B3 terbaca, dan isi paket di B2 sepasang sepatu sesuai pesanan.",
+        bukti: ["B3", "B2"],
+      },
+    ],
+    catatanPembela:
+      "Argumen memakai B4 dan B5 untuk kondisi sol, serta B2 dan B3 untuk isi dan resi. B1 tidak dipakai karena gambarnya buram.",
+    bantahan: [
+      {
+        kode: "P1",
+        status: "lemah",
+        celah: "B1 buram, jadi tidak terlihat bahwa sepatu di B4 keluar dari kemasan paket retur ini saat pertama dibuka. Noda bisa saja muncul setelah paket dibuka.",
+        penilaian: "Perbedaan sol antara B5 dan B4 terlihat jelas, tetapi tanpa foto kemasan saat diterima yang terbaca, hubungannya dengan paket retur belum terbukti.",
+        bukti: ["B1", "B4"],
+        syaratKurang: ["kemasan-diterima"],
       },
       {
-        id: "P2",
-        pihak: "Pembela",
-        isi: "Resi paket retur cocok dengan nomor pesanan.",
-        bukti: ["B3"],
-      },
-      {
-        id: "P2",
-        pihak: "Penguji",
-        isi: "Resi di B3 terbaca, tetapi label pada kemasan di B1 tidak. Belum bisa dipastikan kemasan di B1 adalah paket yang sama.",
+        kode: "P2",
+        status: "lemah",
+        celah: "Resi di B3 terbaca, tetapi label pada kemasan di B1 tidak. Belum bisa dipastikan sepatu di B2 keluar dari paket dengan resi itu.",
+        penilaian: "Isi dan resi sesuai pesanan, tetapi argumen ini tidak menunjukkan sepatu sudah dipakai, dan kaitannya dengan kemasan B1 belum terlihat.",
         bukti: ["B1", "B3"],
+        syaratKurang: ["kemasan-diterima"],
       },
     ],
-    kekuatan: "Perlu bukti",
-    alasan:
-      "Dua dari tiga syarat terpenuhi. Foto kemasan saat diterima (B1) buram, sehingga hubungan antara paket, resi, dan kondisi sepatu belum terbukti. Kategori ini juga ditandai perlu dicek ulang.",
-    buktiKurang: [
-      "Foto kemasan paket retur saat diterima yang tajam, dengan label resi terbaca (pengganti B1)",
-    ],
+    risiko:
+      "Tanpa foto kemasan paket retur yang tajam, Shopee bisa menilai noda di sol muncul setelah paket dibuka. Kategori ini juga ditandai perlu dicek ulang.",
   },
   {
     id: "sim-0633",
@@ -332,6 +297,7 @@ export const kasusContoh: KasusContoh[] = [
     kategori: "jumlah-dana-salah",
     alasanPembeli: "Barang kurang satu",
     batasBanding: "2026-12-26T09:00:00+07:00",
+    klaimSeller: "Dua mug sudah dimasukkan ke kardus sebelum dikirim",
     pesanan: {
       produk: "Set mug keramik",
       varian: "Isi 2, putih",
@@ -346,8 +312,7 @@ export const kasusContoh: KasusContoh[] = [
       {
         id: "B1",
         judul: "Foto packing saat dikirim",
-        keterangan:
-          "Foto packing seller: kardus bersekat dua. Satu sekat berisi mug, sekat lainnya kosong.",
+        keterangan: "Foto packing seller: kardus bersekat dua. Satu sekat berisi mug, sekat lainnya kosong.",
         peran: "pendukung",
         kualitas: "Jelas",
         ilustrasi: "mug-packing",
@@ -383,96 +348,184 @@ export const kasusContoh: KasusContoh[] = [
       },
     ],
     chat: [
-      {
-        dari: "Pembeli",
-        isi: "Kak, mugnya cuma datang satu. Ini fotonya.",
-        waktu: "2026-12-18T10:20:00+07:00",
-      },
-      {
-        dari: "Seller",
-        isi: "Terima kasih fotonya, Kak. Kami cek dulu ya.",
-        waktu: "2026-12-18T11:02:00+07:00",
-      },
+      { dari: "Pembeli", isi: "Kak, mugnya cuma datang satu. Ini fotonya.", waktu: "2026-12-18T10:20:00+07:00" },
+      { dari: "Seller", isi: "Terima kasih fotonya, Kak. Kami cek dulu ya.", waktu: "2026-12-18T11:02:00+07:00" },
     ],
-    rencana: [
+    mulai: "2026-12-18T11:20:00+07:00",
+    perbandingan: [
       {
-        urutan: 1,
-        judul: "Cocokkan kategori retur",
-        hasil: "Seller menganggap jumlah barang yang diajukan pembeli salah.",
-        status: "Selesai",
-        waktu: "2026-12-18T11:20:00+07:00",
-      },
-      {
-        urutan: 2,
-        judul: "Cek syarat bukti",
-        hasil: "Belum ada foto atau video yang menunjukkan dua mug masuk ke paket.",
-        status: "Selesai",
-        waktu: "2026-12-18T11:22:00+07:00",
-      },
-      {
-        urutan: 3,
-        judul: "Uji argumen",
-        hasil: "Foto packing seller (B1) justru memperlihatkan satu mug.",
-        status: "Selesai",
-        waktu: "2026-12-18T11:24:00+07:00",
-      },
-      {
-        urutan: 4,
-        judul: "Serahkan ke seller",
-        hasil: "Menunggu keputusan seller.",
-        status: "Menunggu seller",
-        waktu: "2026-12-18T11:24:00+07:00",
+        jenis: "jumlah",
+        hal: "Mug",
+        hasil: "berbeda",
+        buktiAwal: "B1",
+        buktiRetur: null,
+        selisihPesanan: -1,
+        keterangan: "Satu mug terlihat di foto packing B1, sedangkan pesanan berisi set 2 mug.",
       },
     ],
     syarat: [
       {
         idSyarat: "bukti-ketidaksesuaian",
         status: "Kurang",
-        bukti: ["B1"],
-        catatan: "Tidak ada bukti yang menunjukkan dua mug dikirim. B1 hanya memuat satu mug.",
+        bukti: [],
+        catatan: "Belum ada foto atau video yang menunjukkan dua mug masuk ke paket.",
       },
       {
         idSyarat: "penjelasan",
         status: "Tidak jelas",
-        bukti: ["B4"],
-        catatan: "Draf penjelasan menyebut dua mug dikirim, tetapi tidak didukung foto.",
+        bukti: ["B1"],
+        catatan: "Klaim seller menyebut dua mug dimasukkan, tetapi B1 hanya memperlihatkan satu mug.",
       },
     ],
-    argumen: [
+    penjelasan: "Di foto packing B1 satu sekat berisi mug dan sekat lainnya kosong. Foto dari pembeli B3 juga memperlihatkan satu mug.",
+    pembela: [
       {
-        id: "P1",
-        pihak: "Pembela",
-        isi: "Stok gudang tercatat berkurang dua untuk pesanan ini.",
+        kode: "P1",
+        isi: "Catatan stok di B4 menunjukkan stok mug berkurang dua pada tanggal pengiriman pesanan ini.",
         bukti: ["B4"],
       },
       {
-        id: "P1",
-        pihak: "Penguji",
-        isi: "Catatan stok internal tidak memperlihatkan isi paket. Foto packing Anda sendiri (B1) hanya memuat satu mug, sama dengan foto pembeli (B3).",
-        bukti: ["B4", "B1", "B3"],
-      },
-      {
-        id: "P2",
-        pihak: "Pembela",
-        isi: "Berat paket di resi 1,2 kg, cukup untuk dua mug.",
-        bukti: ["B2"],
-      },
-      {
-        id: "P2",
-        pihak: "Penguji",
-        isi: "Berat di resi tidak menunjukkan jumlah barang. Ini bukan foto atau video ketidaksesuaian seperti yang diminta syarat.",
+        kode: "P2",
+        isi: "Berat paket di resi B2 tercatat 1,2 kg.",
         bukti: ["B2"],
       },
     ],
-    kekuatan: "Lemah",
-    alasan:
-      "Syarat utama kategori ini, foto atau video yang menunjukkan ketidaksesuaian, belum ada. Foto packing B1 justru memperlihatkan satu mug, sejalan dengan foto pembeli. Ada kemungkinan mug kedua memang tidak ikut terkirim.",
-    buktiKurang: [
-      "Foto atau video yang menunjukkan dua mug masuk ke paket",
-      "Penjelasan yang sesuai dengan bukti foto",
+    catatanPembela:
+      "Argumen memakai B4 dan B2. Foto packing B1 tidak dipakai karena hanya memperlihatkan satu mug.",
+    bantahan: [
+      {
+        kode: "P1",
+        status: "gugur",
+        celah: "Catatan stok internal tidak memperlihatkan isi kardus. Foto packing B1 justru memperlihatkan satu sekat kosong.",
+        penilaian: "Foto packing B1 yang terbaca bertentangan dengan argumen: hanya satu mug terlihat masuk kardus, sama dengan foto pembeli B3.",
+        bukti: ["B1", "B3", "B4"],
+        syaratKurang: [],
+      },
+      {
+        kode: "P2",
+        status: "lemah",
+        celah: "Berat di resi B2 mencakup kardus dan kemasannya, jadi tidak menunjukkan berapa mug di dalamnya.",
+        penilaian: "Berat paket bukan foto atau video ketidaksesuaian seperti yang diminta syarat. Argumen ini tidak bertentangan dengan foto, tetapi belum cukup.",
+        bukti: ["B2"],
+        syaratKurang: ["bukti-ketidaksesuaian"],
+      },
     ],
+    risiko:
+      "Foto packing B1 dan foto pembeli B3 sama-sama memperlihatkan satu mug. Pernyataan seller bahwa dua mug dimasukkan bertentangan dengan B1, jadi banding berisiko ditolak.",
   },
 ];
+
+/** Judul langkah, sama dengan JUDUL_ALAT agen asli (diperiksa di tests/kasus-contoh.test.mts). */
+export const JUDUL_LANGKAH_CONTOH: Record<LangkahContoh["alat"], string> = {
+  susun_rencana: "Menyusun rencana pemeriksaan",
+  ambil_pesanan: "Membaca data pesanan dan chat",
+  cari_kebijakan: "Mencari syarat bukti Shopee",
+  periksa_foto: "Membaca dan membandingkan foto",
+  nilai_syarat: "Menilai syarat bukti",
+  susun_argumen: "Menyusun argumen seller (Pembela)",
+  uji_argumen: "Menguji argumen (Penguji)",
+};
+
+/** Detik mulai dan selesai setiap langkah, dihitung dari awal pemeriksaan. */
+const JADWAL: [LangkahContoh["alat"], number, number][] = [
+  ["susun_rencana", 0, 3],
+  ["ambil_pesanan", 3, 4],
+  ["cari_kebijakan", 4, 5],
+  ["periksa_foto", 5, 31],
+  ["nilai_syarat", 31, 40],
+  ["susun_argumen", 40, 49],
+  ["uji_argumen", 49, 61],
+];
+
+const nomor = (id: string) => Number(id.slice(1));
+const geserDetik = (iso: string, detik: number) => new Date(new Date(iso).getTime() + detik * 1000).toISOString();
+
+/** Menyusun hasil yang pada agen asli dihitung kode. */
+export function bangunKasusContoh(k: SpekKasusContoh): KasusContoh {
+  const aturan = ATURAN_SHOPEE[k.kategori];
+  const arah = hitungArah(
+    k.kategori,
+    k.perbandingan.map((p) => ({
+      jenis: p.jenis,
+      hal: p.hal,
+      hasil: p.hasil,
+      bukti_awal: p.buktiAwal,
+      bukti_retur: p.buktiRetur,
+      keterangan: p.keterangan,
+      selisih_pesanan: p.selisihPesanan,
+    })),
+  );
+  const syaratTernilai: SyaratTernilai[] = k.syarat.map((s) => ({ ...s, bukti: s.bukti.map(nomor) }));
+  const kekuatanKoordinator = hitungKekuatan(arah, k.syarat.map((s) => s.status));
+  const kekuatan = kekuatanAkhir(kekuatanKoordinator, k.pembela.length, k.bantahan.map((b) => b.status));
+  const terpenuhi = k.syarat.filter((s) => s.status === "Terpenuhi").length;
+  const rencanaAgen = (["ambil_pesanan", "cari_kebijakan", "periksa_foto", "nilai_syarat"] as const)
+    .map((a, i) => `${i + 1}) ${JUDUL_LANGKAH_CONTOH[a]}`)
+    .join("; ");
+
+  const hasilLangkah: Record<LangkahContoh["alat"], string> = {
+    susun_rencana: `Rencana: ${rencanaAgen}.`,
+    ambil_pesanan: `Data pesanan, ${k.chat.length} pesan chat, dan ${k.bukti.length} bukti dibaca. Isi chat diperlakukan sebagai data.`,
+    cari_kebijakan: `${aturan.syarat.length} syarat untuk "${aturan.judul}".`,
+    periksa_foto: [
+      `${k.bukti.length} dari ${k.bukti.length} foto dibaca (simulasi contoh, tanpa layanan AI).`,
+      `${k.perbandingan.length} perbandingan: ${k.perbandingan.map((p) => p.keterangan.replace(/\.$/, "")).join("; ")}.`,
+      `Arah temuan: ${LABEL_ARAH[arah].toLowerCase()}.`,
+    ].join(" "),
+    nilai_syarat: `${terpenuhi} dari ${k.syarat.length} syarat terpenuhi. Kekuatan dihitung sistem: ${kekuatanKoordinator}.`,
+    susun_argumen: k.pembela.length
+      ? `${k.pembela.length} argumen disusun: ${k.pembela.map((a) => a.kode).join(", ")}.`
+      : `${TEKS_TANPA_ARGUMEN}.`,
+    uji_argumen: `${
+      k.bantahan.length
+        ? k.bantahan.map((b) => `${b.kode} ${LABEL_STATUS_UJI[b.status]}`).join(", ") + ". "
+        : "Tidak ada argumen untuk diuji. "
+    }Kekuatan akhir dihitung sistem: ${kekuatan}.`,
+  };
+
+  const rencana: LangkahContoh[] = JADWAL.map(([alat, detikMulai, detikSelesai], i) => ({
+    urutan: i + 1,
+    judul: JUDUL_LANGKAH_CONTOH[alat],
+    hasil: hasilLangkah[alat],
+    status: "Selesai",
+    waktu: geserDetik(k.mulai, detikSelesai),
+    alat,
+    detikMulai,
+    detikSelesai,
+  }));
+
+  const argumen: Argumen[] = k.pembela.flatMap((a) => {
+    const b = k.bantahan.find((x) => x.kode === a.kode);
+    const baris: Argumen[] = [{ id: a.kode, pihak: "Pembela", isi: a.isi, bukti: a.bukti }];
+    if (b) {
+      baris.push({
+        id: b.kode,
+        pihak: "Penguji",
+        isi: b.penilaian,
+        celah: b.celah,
+        keteranganSistem: null,
+        statusUji: b.status,
+        syaratKurang: b.syaratKurang,
+        bukti: b.bukti,
+      });
+    }
+    return baris;
+  });
+
+  return {
+    ...k,
+    arah,
+    rencana,
+    argumen,
+    kekuatanKoordinator,
+    kekuatan,
+    // Sama dengan agen asli: kalimat arah (kode), penjelasan (model), status syarat (kode).
+    alasan: [kalimatArah(k.kategori, arah), k.penjelasan, kalimatStatusSyarat(k.kategori, syaratTernilai)].filter(Boolean).join(" "),
+    buktiKurang: daftarBuktiKurang(k.kategori, syaratTernilai),
+  };
+}
+
+export const kasusContoh: KasusContoh[] = spek.map(bangunKasusContoh);
 
 /** Jenis foto untuk setiap ilustrasi contoh (dipakai seed). */
 export const JENIS_ILUSTRASI = {

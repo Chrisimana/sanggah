@@ -253,14 +253,30 @@ export interface Kasus {
   fotoTerkunci: boolean;
 }
 
-/** Bentuk data sumber untuk 3 kasus contoh (dipakai seed dan landing). */
-export interface KasusContoh {
+/** Langkah agen pada kasus contoh, dengan nama alat yang sama seperti agen asli. */
+export interface LangkahContoh extends LangkahAgen {
+  status: "Selesai";
+  hasil: string;
+  waktu: string;
+  alat: "susun_rencana" | "ambil_pesanan" | "cari_kebijakan" | "periksa_foto" | "nilai_syarat" | "susun_argumen" | "uji_argumen";
+  /** Detik dari awal pemeriksaan, untuk menyusun waktu langkah. */
+  detikMulai: number;
+  detikSelesai: number;
+}
+
+/**
+ * Data sumber kasus contoh yang ditulis tangan (simulasi). Kekuatan, alasan, bukti kurang, dan rencana
+ * disusun kode dengan fungsi yang sama seperti agen asli (src/data/kasus-contoh.ts).
+ */
+export interface SpekKasusContoh {
   id: string;
   nomorPesanan: string;
   judul: string;
   kategori: KategoriRetur;
   alasanPembeli: string;
   batasBanding: string;
+  /** Pernyataan seller, bukan bukti. Maks 200 karakter seperti formulir. */
+  klaimSeller: string;
   pesanan: DataPesanan & { dikirim: string; returDiajukan: string };
   bukti: (Omit<Bukti, "url" | "peran" | "kualitas" | "jenis"> & {
     peran: "syarat" | "pendukung";
@@ -268,9 +284,41 @@ export interface KasusContoh {
     ilustrasi: JenisIlustrasi;
   })[];
   chat: (PesanChat & { waktu: string })[];
-  rencana: (LangkahAgen & { status: "Selesai" | "Menunggu seller"; hasil: string; waktu: string })[];
+  /** Awal pemeriksaan simulasi (ISO). */
+  mulai: string;
+  /** Perbandingan foto (simulasi). Arah temuan dihitung kode dari daftar ini. */
+  perbandingan: {
+    jenis: "kelengkapan" | "jumlah" | "kondisi";
+    hal: string;
+    hasil: "sama" | "berbeda" | "tidak_pasti";
+    buktiAwal: IdBukti | null;
+    buktiRetur: IdBukti | null;
+    /** Hanya jumlah-dana-salah: jumlah di foto awal dikurangi jumlah pesanan. */
+    selisihPesanan?: number;
+    keterangan: string;
+  }[];
   syarat: SyaratBukti[];
+  /** Bagian penjelasan yang ditulis "model" pada alasan; kalimat arah dan status syarat ditambah kode. */
+  penjelasan: string;
+  pembela: { kode: string; isi: string; bukti: IdBukti[] }[];
+  catatanPembela: string;
+  bantahan: {
+    kode: string;
+    status: StatusUji;
+    celah: string;
+    penilaian: string;
+    bukti: IdBukti[];
+    syaratKurang: IdSyarat[];
+  }[];
+  risiko: string;
+}
+
+/** Kasus contoh lengkap: data sumber ditambah hasil yang disusun kode (dipakai seed dan landing). */
+export interface KasusContoh extends SpekKasusContoh {
+  arah: ArahTemuan;
+  rencana: LangkahContoh[];
   argumen: Argumen[];
+  kekuatanKoordinator: Kekuatan;
   kekuatan: Kekuatan;
   alasan: string;
   buktiKurang: string[];

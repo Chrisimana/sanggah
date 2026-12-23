@@ -144,7 +144,7 @@ test("Teks banding disusun kode dari argumen terpilih", () => {
   assert.match(t, /2\. Label resi terbaca jelas\.$/m);
   assert.match(t, /Pernyataan saya: Kedua botol sudah dikemas\./);
   assert.match(t, /- B1: Foto packing$/m);
-  assert.match(t, /- B2: Barang retur, Isi paket retur$/m);
+  assert.match(t, /- B2: Barang retur: Isi paket retur$/m);
   // Alasan yang diakhiri titik tidak menghasilkan titik ganda sesudah tanda kutip.
   const t2 = susunTeksBanding({ ...masukan, alasanPembeli: "Isi paket kurang satu." });
   assert.match(t2, /alasan "Isi paket kurang satu"\. Tuntutan/);

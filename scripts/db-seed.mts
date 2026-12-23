@@ -3,11 +3,11 @@
  * Aman dijalankan ulang: kasus dengan slug yang sudah ada dilewati, tidak ditimpa dan tidak dihapus.
  */
 import { config } from "dotenv";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { buatDb, schema } from "../src/db/klien";
 import { ATURAN_VERSI } from "../src/data/aturan-shopee";
 import { JENIS_ILUSTRASI, kasusContoh } from "../src/data/kasus-contoh";
-import { keDbKekuatan, keDbStatusSyarat } from "../src/db/peta";
+import { sqlHasilContoh } from "../src/db/kasus-contoh-sql";
 
 config({ path: [".env.local", ".env"], quiet: true });
 
@@ -26,8 +26,7 @@ for (const k of kasusContoh) {
     console.log(`Lewati ${k.id}: sudah ada.`);
     continue;
   }
-  const waktuAwal = t(k.rencana[0]?.waktu) ?? new Date();
-  const waktuAkhir = t(k.rencana.at(-1)?.waktu) ?? waktuAwal;
+  const waktuAwal = new Date(k.mulai);
 
   await db.transaction(async (tx) => {
     const [kasusBaru] = await tx
@@ -45,6 +44,8 @@ for (const k of kasusContoh) {
         harga: k.pesanan.harga,
         alasanPembeli: k.alasanPembeli,
         tuntutan: k.pesanan.tuntutan,
+        klaimSeller: k.klaimSeller,
+        nomorBuktiTerakhir: k.bukti.length,
         dikirimPada: t(k.pesanan.dikirim),
         returDiajukanPada: t(k.pesanan.returDiajukan),
         paketReturDiterimaPada: t(k.pesanan.paketReturDiterima),
@@ -86,80 +87,11 @@ for (const k of kasusContoh) {
         })),
       )
       .returning({ id: schema.bukti.id, nomor: schema.bukti.nomor });
-    const idBukti = new Map(buktiBaru.map((b) => [`B${b.nomor}`, b.id]));
-    const cariBukti = (kode: string) => {
-      const id = idBukti.get(kode);
-      if (!id) throw new Error(`Bukti ${kode} tidak ada pada ${k.id}`);
-      return id;
-    };
+    if (buktiBaru.length !== k.bukti.length) throw new Error(`Bukti ${k.id} tidak lengkap`);
 
-    const [periksa] = await tx
-      .insert(schema.pemeriksaan)
-      .values({
-        kasusId,
-        sesiId: null,
-        sumber: "simulasi",
-        status: "selesai",
-        kekuatan: keDbKekuatan(k.kekuatan),
-        alasan: k.alasan,
-        buktiKurang: k.buktiKurang,
-        dibuatPada: waktuAwal,
-        selesaiPada: waktuAkhir,
-      })
-      .returning({ id: schema.pemeriksaan.id });
-    const pemeriksaanId = periksa.id;
-
-    await tx.insert(schema.langkahAgen).values(
-      k.rencana.map((l) => ({
-        pemeriksaanId,
-        urutan: l.urutan,
-        judul: l.judul,
-        hasil: l.hasil,
-        status: l.status === "Selesai" ? ("selesai" as const) : ("menunggu_seller" as const),
-        waktu: new Date(l.waktu),
-      })),
-    );
-
-    for (const s of k.syarat) {
-      const [hs] = await tx
-        .insert(schema.hasilSyarat)
-        .values({ pemeriksaanId, idSyarat: s.idSyarat, status: keDbStatusSyarat(s.status), catatan: s.catatan })
-        .returning({ id: schema.hasilSyarat.id });
-      if (s.bukti.length) {
-        await tx
-          .insert(schema.hasilSyaratBukti)
-          .values(s.bukti.map((b) => ({ hasilSyaratId: hs.id, buktiId: cariBukti(b) })));
-      }
-    }
-
-    for (const [i, a] of k.argumen.entries()) {
-      const [arg] = await tx
-        .insert(schema.argumen)
-        .values({
-          pemeriksaanId,
-          kode: a.id,
-          pihak: a.pihak === "Pembela" ? "pembela" : "penguji",
-          isi: a.isi,
-          urutan: i + 1,
-        })
-        .returning({ id: schema.argumen.id });
-      if (a.bukti.length) {
-        await tx
-          .insert(schema.argumenBukti)
-          .values(a.bukti.map((b, j) => ({ argumenId: arg.id, buktiId: cariBukti(b), urutan: j + 1 })));
-      }
-    }
-
-    await tx.insert(schema.logAktivitas).values(
-      k.rencana.map((l) => ({
-        kasusId,
-        sesiId: null,
-        pemeriksaanId,
-        pelaku: "agen" as const,
-        aksi: `${l.judul}: ${l.hasil}`,
-        dibuatPada: new Date(l.waktu),
-      })),
-    );
+    // Hasil pemeriksaan simulasi dengan alur agen asli: SQL yang sama dengan scripts/db-perbarui-contoh.mts,
+    // memakai waktu dari data contoh.
+    await tx.execute(sql.raw(sqlHasilContoh(k, "data")));
   });
   dibuat++;
   console.log(`Dibuat ${k.id}.`);

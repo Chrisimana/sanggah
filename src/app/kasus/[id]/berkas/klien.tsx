@@ -10,18 +10,47 @@ import type { Bukti } from "@/lib/types";
 
 type StatusFoto = "muat" | "ok" | "gagal";
 
+/** Setelah selama ini foto belum selesai dimuat, tampilkan pesan dan tombol muat ulang. */
+export const BATAS_TUNGGU_FOTO_MS = 15_000;
+
 const KonteksFoto = createContext<{
+  ids: string[];
   status: Record<string, StatusFoto>;
   lapor: (id: string, s: StatusFoto) => void;
+  /** true setelah BATAS_TUNGGU_FOTO_MS berlalu dan masih ada foto yang dimuat. */
+  lama: boolean;
 } | null>(null);
 
-export function PenyediaFoto({ ids, children }: { ids: string[]; children: React.ReactNode }) {
-  const [status, setStatus] = useState<Record<string, StatusFoto>>(() =>
-    Object.fromEntries(ids.map((id) => [id, "muat" as StatusFoto])),
-  );
+/** Status satu elemen foto. complete tanpa ukuran berarti gagal (tautan rusak atau kedaluwarsa). */
+function statusElemen(img: HTMLImageElement): StatusFoto {
+  if (!img.complete) return "muat";
+  return img.naturalWidth > 0 ? "ok" : "gagal";
+}
+
+/**
+ * Mencatat status muat setiap foto berkas.
+ * - Jumlah foto dihitung dari ids terbaru, bukan dari kunci status lama: foto yang tidak ada lagi tidak menahan cetak,
+ *   foto baru yang belum melapor dihitung masih dimuat.
+ * - Selain onLoad dan onError, setiap foto yang masih dimuat diperiksa ulang lewat img.complete. Foto dari cache bisa
+ *   selesai sebelum React memasang pendengarnya, sehingga kejadian load tidak pernah sampai.
+ */
+export function PenyediaFoto({ ids, tautan, children }: { ids: string[]; tautan: string[]; children: React.ReactNode }) {
+  const [status, setStatus] = useState<Record<string, StatusFoto>>({});
   const lapor = useCallback((id: string, s: StatusFoto) => setStatus((l) => (l[id] === s ? l : { ...l, [id]: s })), []);
-  const nilai = useMemo(() => ({ status, lapor }), [status, lapor]);
-  const gagal = Object.values(status).some((s) => s === "gagal");
+  const masihMuat = ids.some((id) => (status[id] ?? "muat") === "muat");
+  const gagal = ids.some((id) => status[id] === "gagal");
+
+  // Hitungan waktu tunggu dimulai ulang setiap kali tautan foto berubah (Muat ulang foto memberi tautan baru).
+  const kunci = tautan.join("\n");
+  const [lamaUntuk, setLamaUntuk] = useState<string | null>(null);
+  useEffect(() => {
+    if (!masihMuat) return;
+    const t = window.setTimeout(() => setLamaUntuk(kunci), BATAS_TUNGGU_FOTO_MS);
+    return () => window.clearTimeout(t);
+  }, [masihMuat, kunci]);
+  const lama = masihMuat && lamaUntuk === kunci;
+
+  const nilai = useMemo(() => ({ ids, status, lapor, lama }), [ids, status, lapor, lama]);
   // Penanda untuk gaya cetak: bila ada foto gagal, versi cetak menampilkan peringatan.
   useEffect(() => {
     document.documentElement.toggleAttribute("data-foto-gagal", gagal);
@@ -40,12 +69,21 @@ export function FotoBerkas({ b }: { b: Bukti }) {
   const { status, lapor } = useFoto();
   const ref = useRef<HTMLImageElement>(null);
   const s = status[b.id];
-  // Foto bisa selesai dimuat sebelum React terpasang; periksa sekali saat terpasang.
+  // Periksa saat terpasang dan saat tautan berubah, lalu ulangi selama foto masih dimuat. Pemeriksaan ini murah
+  // dan menangkap foto yang selesai tanpa kejadian load yang sampai ke React (cache, pulihan Back/Forward).
   useEffect(() => {
     const img = ref.current;
     if (!img) return;
-    if (img.complete) lapor(b.id, img.naturalWidth > 0 ? "ok" : "gagal");
-    else lapor(b.id, "muat"); // tautan baru sesudah muat ulang
+    const cek = () => {
+      const st = statusElemen(img);
+      lapor(b.id, st);
+      return st;
+    };
+    if (cek() !== "muat") return;
+    const t = window.setInterval(() => {
+      if (cek() !== "muat") window.clearInterval(t);
+    }, 500);
+    return () => window.clearInterval(t);
   }, [b.id, b.url, lapor]);
   if (!b.url) {
     return b.ilustrasi ? (
@@ -64,7 +102,7 @@ export function FotoBerkas({ b }: { b: Bukti }) {
         src={b.url}
         alt={b.keterangan}
         className="berkas-foto block w-full bg-meja-gelap object-contain"
-        onLoad={() => lapor(b.id, "ok")}
+        onLoad={(e) => lapor(b.id, statusElemen(e.currentTarget))}
         onError={() => lapor(b.id, "gagal")}
       />
       {s === "gagal" && (
@@ -109,7 +147,7 @@ export function AksiCetak({
   peringatan: string[];
 }) {
   const router = useRouter();
-  const { status } = useFoto();
+  const { ids, status, lama } = useFoto();
   const [tanya, setTanya] = useState(false);
   const idTanya = useId();
   const refTanya = useRef<HTMLButtonElement>(null);
@@ -117,19 +155,22 @@ export function AksiCetak({
     if (tanya) refTanya.current?.focus();
   }, [tanya]);
 
-  const semua = Object.values(status);
+  const semua = ids.map((id) => status[id] ?? "muat");
   const dimuat = semua.filter((s) => s === "ok").length;
   const gagal = semua.filter((s) => s === "gagal").length;
   const siap = dimuat === semua.length;
   const aktif = bolehCetak && siap;
+  const tawarMuatUlang = gagal > 0 || (lama && !siap);
 
   const keterangan = !bolehCetak
     ? alasan
     : gagal > 0
       ? `${gagal} foto gagal dimuat. Muat ulang foto sebelum mencetak.`
-      : !siap
-        ? `Memuat foto ${dimuat} dari ${semua.length}… Tombol cetak aktif setelah semua foto tampil.`
-        : "Semua foto sudah dimuat. Berkas siap dicetak atau disimpan sebagai PDF.";
+      : !siap && lama
+        ? `Foto belum selesai dimuat setelah ${BATAS_TUNGGU_FOTO_MS / 1000} detik (${dimuat} dari ${semua.length} tampil). Periksa koneksi, lalu pilih Muat ulang foto. Cetak tetap nonaktif agar berkas tidak tercetak tanpa foto.`
+        : !siap
+          ? `Memuat foto ${dimuat} dari ${semua.length}… Tombol cetak aktif setelah semua foto tampil.`
+          : "Semua foto sudah dimuat. Berkas siap dicetak atau disimpan sebagai PDF."
 
   return (
     <div className="space-y-2 print:hidden">
@@ -153,7 +194,7 @@ export function AksiCetak({
         >
           Cetak berkas
         </Button>
-        {gagal > 0 && (
+        {tawarMuatUlang && (
           <Button type="button" variant="outline" onClick={() => router.refresh()}>
             Muat ulang foto
           </Button>

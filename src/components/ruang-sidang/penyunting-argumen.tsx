@@ -2,9 +2,10 @@
 
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { TextareaOtomatis } from "@/components/ui/textarea";
 import { MAKS_TEKS_ARGUMEN } from "@/lib/keputusan";
 import { LABEL_STATUS_UJI } from "@/lib/pesan-ai";
+import { ringkasCelah } from "@/lib/keputusan";
 import type { Argumen } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
@@ -73,15 +74,11 @@ export function PenyuntingArgumen({
                 )}
               </span>
             </label>
-            {uji?.celah && (
-              <p className="mt-1 text-kecil text-tinta-lembut">
-                <span className="font-bold">Celah dari Penguji:</span> {uji.celah}
-              </p>
-            )}
+            {uji && <CelahPenguji uji={uji} />}
             <label htmlFor={idTeks} className="mt-2 block text-kecil font-bold">
               Teks {a.id}
             </label>
-            <Textarea
+            <TextareaOtomatis
               id={idTeks}
               value={pil.teks}
               maxLength={MAKS_TEKS_ARGUMEN}
@@ -89,7 +86,7 @@ export function PenyuntingArgumen({
               aria-invalid={kosong || undefined}
               aria-describedby={idKet}
               onChange={(e) => ubah(uuid, { ...pil, teks: e.target.value })}
-              className="mt-1 min-h-32"
+              className="mt-1"
             />
             <div id={idKet} className="mt-1 space-y-1 text-kecil">
               <p className="angka text-tinta-lembut">
@@ -124,5 +121,24 @@ export function PenyuntingArgumen({
         );
       })}
     </fieldset>
+  );
+}
+
+/** Celah Penguji yang diringkas di dekat argumen. Hasil lama tanpa label Celah memakai penilaiannya. */
+function CelahPenguji({ uji }: { uji: Argumen }) {
+  const teks = uji.celah ?? uji.isi;
+  const { ringkas, terpotong } = ringkasCelah(teks);
+  return (
+    <div className="mt-1.5 border-l-4 border-dashed border-tinta-lembut py-1 pl-2 text-kecil">
+      <p>
+        <span className="font-bold">{uji.celah ? "Celah dari Penguji:" : "Bantahan Penguji:"}</span> {ringkas}
+      </p>
+      {terpotong && (
+        <details className="mt-0.5">
+          <summary className="cursor-pointer text-tinta-lembut underline">Baca celah lengkap</summary>
+          <p className="mt-0.5">{teks}</p>
+        </details>
+      )}
+    </div>
   );
 }

@@ -17,22 +17,25 @@ export const metadata: Metadata = { title: "Daftar kasus" };
 function Gambar({ k }: { k: RingkasanKasus }) {
   const b = k.buktiPertama;
   return (
-    <span className="relative block w-20 shrink-0 border-4 border-kertas ring-1 ring-garis">
-      {b?.url ? (
-        // eslint-disable-next-line @next/next/no-img-element -- URL baca sementara dari bucket privat
-        <img src={b.url} alt={`${b.id}: ${b.keterangan}`} className="block aspect-[4/3] w-full object-cover" />
-      ) : b?.ilustrasi ? (
-        <Ilustrasi
-          jenis={b.ilustrasi}
-          label={`${b.id}: ${b.keterangan}`}
-          teksResi={b.teksResi}
-          buram={b.kualitas === "Buram"}
-          className="aspect-[4/3]"
-        />
-      ) : (
-        <span className="flex aspect-[4/3] items-center justify-center bg-meja-gelap text-[0.6875rem]">Belum ada foto</span>
-      )}
-      {b && <Penanda id={b.id} ukuran="kecil" className="absolute top-0.5 left-0.5 h-5 min-w-7 text-[0.8125rem]" />}
+    <span className="flex w-20 shrink-0 flex-col items-start gap-1">
+      {/* Penanda di atas gambar kecil, tidak menimpa isinya. */}
+      {b && <Penanda id={b.id} ukuran="kecil" className="h-5 min-w-7 text-[0.8125rem]" />}
+      <span className="block w-full border-4 border-kertas ring-1 ring-garis">
+        {b?.url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- URL baca sementara dari bucket privat
+          <img src={b.url} alt={`${b.id}: ${b.keterangan}`} className="block aspect-[4/3] w-full object-cover" />
+        ) : b?.ilustrasi ? (
+          <Ilustrasi
+            jenis={b.ilustrasi}
+            label={`${b.id}: ${b.keterangan}`}
+            teksResi={b.teksResi}
+            buram={b.kualitas === "Buram"}
+            className="aspect-[4/3]"
+          />
+        ) : (
+          <span className="flex aspect-[4/3] items-center justify-center bg-meja-gelap text-[0.6875rem]">Belum ada foto</span>
+        )}
+      </span>
     </span>
   );
 }

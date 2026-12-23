@@ -174,17 +174,30 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
               </select>
             </div>
             <div>
-              <Label htmlFor={`${id}-berkas`}>Pilih foto</Label>
+              {/* Input file bawaan disembunyikan: teks "Tidak ada file yang dipilih" dari browser terpotong di kolom sempit. */}
               <input
                 ref={masukan}
                 id={`${id}-berkas`}
                 type="file"
                 accept="image/*"
                 multiple
+                tabIndex={-1}
+                aria-hidden
                 disabled={sibuk || !jenis}
                 onChange={(e) => pilih(e.target.files)}
-                className="mt-1 block w-full text-kecil file:mr-3 file:h-10 file:cursor-pointer file:rounded-[var(--radius-kontrol)] file:border file:border-tinta file:bg-kertas file:px-4 file:font-bold file:text-tinta disabled:opacity-50 disabled:file:cursor-not-allowed"
+                className="sr-only"
               />
+              <Button
+                id={`${id}-tombol`}
+                type="button"
+                variant="outline"
+                className="h-11 w-full sm:w-auto"
+                disabled={sibuk || !jenis}
+                aria-describedby={`${id}-jenis-bantuan`}
+                onClick={() => masukan.current?.click()}
+              >
+                {sibuk ? "Mengunggah…" : "Pilih foto"}
+              </Button>
             </div>
           </div>
           <p id={`${id}-jenis-bantuan`} className="text-kecil text-tinta-lembut">
