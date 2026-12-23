@@ -9,8 +9,10 @@
  * Kunci jawaban tidak pernah masuk ke sini: fungsi jalankan hanya menerima MasukanKasus.
  * Tidak ada perubahan pada aplikasi, route khusus uji, atau batas kuota.
  */
-import { neon } from "@neondatabase/serverless";
-import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import puppeteer, { type Browser, type ElementHandle, type Page } from "puppeteer-core";
 import { STATUS_PEMERIKSAAN_AKTIF } from "../../src/lib/status-pemeriksaan";
 import { BATAS_PER_MENIT_BAWAAN } from "./jeda";
 import type { MasukanKasus } from "./muat";
@@ -19,6 +21,11 @@ import { KuotaHabis, type Pelaksana } from "./putaran";
 
 const KEKUATAN_DB = { kuat: "Kuat", perlu_bukti: "Perlu bukti", lemah: "Lemah" } as const;
 const tidur = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Klik lewat element.click() di halaman. ElementHandle.click milik puppeteer menjalankan fungsi internal bernama
+ * di dunia terisolasi; di bawah tsx (esbuild keepNames) fungsi itu memanggil __name yang tidak ada di browser.
+ */
+const klik = (h: ElementHandle) => h.evaluate((e) => (e as HTMLElement).click());
 
 export interface OpsiBrowser {
   baseUrl: string;
@@ -28,11 +35,66 @@ export interface OpsiBrowser {
   modelAgen: string;
   tampil?: boolean;
   catat?: (pesan: string) => void;
+  /** Folder tangkapan layar Ruang sidang setelah pemeriksaan (sesi kasus hilang saat konteks ditutup). */
+  folderTangkapan?: string;
+}
+
+/**
+ * Membaca hasil satu pemeriksaan dari database (HANYA BACA). Dipakai pelaksana setelah pemantauan selesai.
+ * Kolom bukti_kurang dan syarat_kurang bertipe text[], jadi diratakan menjadi teks.
+ */
+export async function bacaHasilPemeriksaan(
+  sql: NeonQueryFunction<false, false>,
+  kasusId: string,
+  pemeriksaanId: string,
+  durasiMs: number,
+  kodeGalatJaringan: string | null,
+): Promise<HasilMentah> {
+  type Baris = Record<string, unknown>;
+  const [p] = (await sql`
+    SELECT status::text, kode_galat, kode_galat_argumen, arah_temuan::text AS arah, kekuatan::text, alasan,
+           array_to_string(bukti_kurang, '; ') AS bukti_kurang, catatan_pembela, risiko_penguji
+    FROM pemeriksaan WHERE id = ${pemeriksaanId}`) as Baris[];
+  const teks = (await sql`
+    SELECT hasil AS t FROM langkah_agen WHERE pemeriksaan_id = ${pemeriksaanId} AND hasil IS NOT NULL
+    UNION ALL SELECT catatan FROM hasil_syarat WHERE pemeriksaan_id = ${pemeriksaanId}
+    UNION ALL SELECT isi FROM argumen WHERE pemeriksaan_id = ${pemeriksaanId}
+    UNION ALL SELECT array_to_string(syarat_kurang, '; ') FROM argumen
+      WHERE pemeriksaan_id = ${pemeriksaanId} AND cardinality(syarat_kurang) > 0
+    UNION ALL SELECT terlihat || ' ' || tidak_pasti FROM temuan_foto WHERE pemeriksaan_id = ${pemeriksaanId}
+    UNION ALL SELECT keterangan FROM perbandingan_foto WHERE pemeriksaan_id = ${pemeriksaanId}`) as Baris[];
+  const rujukan = (await sql`
+    SELECT b.nomor FROM argumen a JOIN argumen_bukti ab ON ab.argumen_id = a.id JOIN bukti b ON b.id = ab.bukti_id
+    WHERE a.pemeriksaan_id = ${pemeriksaanId}
+    UNION SELECT b.nomor FROM hasil_syarat h JOIN hasil_syarat_bukti hb ON hb.hasil_syarat_id = h.id JOIN bukti b ON b.id = hb.bukti_id
+    WHERE h.pemeriksaan_id = ${pemeriksaanId}`) as Baris[];
+  const sah = (await sql`SELECT nomor FROM bukti WHERE kasus_id = ${kasusId} AND status = 'sah' AND nomor IS NOT NULL`) as Baris[];
+  const [n] = (await sql`
+    SELECT count(*) FILTER (WHERE peran = 'foto')::int AS foto, count(*) FILTER (WHERE peran = 'agen')::int AS agen
+    FROM panggilan_model WHERE pemeriksaan_id = ${pemeriksaanId}`) as Baris[];
+  return {
+    id: "",
+    status: p.status === "selesai" ? "selesai" : "gagal",
+    kodeGalat: p.status === "selesai" ? null : (kodeGalatJaringan ?? (p.kode_galat as string | null) ?? "galat_internal"),
+    kodeGalatArgumen: p.kode_galat_argumen as string | null,
+    arah: p.arah as HasilMentah["arah"],
+    kekuatan: p.kekuatan ? KEKUATAN_DB[p.kekuatan as keyof typeof KEKUATAN_DB] : null,
+    teks: [p.alasan, p.bukti_kurang, p.catatan_pembela, p.risiko_penguji, ...teks.map((r) => r.t)].filter(
+      (x): x is string => typeof x === "string" && x.length > 0,
+    ),
+    rujukan: rujukan.map((r) => r.nomor as number),
+    buktiSah: sah.map((r) => r.nomor as number),
+    durasiMs,
+    permintaan: { foto: n.foto as number, agen: n.agen as number },
+    kasusId,
+    pemeriksaanId,
+  };
 }
 
 export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & { tutup(): Promise<void> }> {
   const sql = neon(o.databaseUrl);
-  const browser: Browser = await puppeteer.launch({ executablePath: o.edge, headless: !o.tampil, args: ["--no-first-run"] });
+  const luncurkan = () => puppeteer.launch({ executablePath: o.edge, headless: !o.tampil, args: ["--no-first-run"] });
+  let browser: Browser = await luncurkan();
   const catat = o.catat ?? (() => {});
 
   async function tungguGiliran() {
@@ -69,15 +131,15 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
     for (const [i, c] of m.chat.entries()) {
       if (i > 0) {
         const tombol = await page.$$("button[type=button]");
-        for (const t of tombol) if ((await t.evaluate((e) => e.textContent ?? "")).includes("Tambah pesan")) await t.click();
+        for (const t of tombol) if ((await t.evaluate((e) => e.textContent ?? "")).includes("Tambah pesan")) await klik(t);
       }
       const dari = await page.$$('select[id*="-chat-dari-"]');
       const isi = await page.$$('[id*="-chat-isi-"]');
       await dari[i].select(c.dari);
       await isi[i].type(c.isi);
     }
-    await page.click('[name="konfirmasiSimulasi"]');
-    await Promise.all([page.waitForFunction(() => location.search.includes("kasus="), { timeout: 30_000 }), page.click("button[type=submit]")]);
+    await page.$eval('[name="konfirmasiSimulasi"]', (e) => (e as HTMLElement).click());
+    await Promise.all([page.waitForFunction(() => location.search.includes("kasus="), { timeout: 30_000 }), page.$eval("button[type=submit]", (e) => (e as HTMLElement).click())]);
     const id = new URL(page.url()).searchParams.get("kasus");
     if (!id) throw new Error("Kasus tidak terbuat (tidak ada ?kasus= setelah kirim).");
     return id;
@@ -94,43 +156,16 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
     }
   }
 
-  async function bacaHasil(kasusId: string, pemeriksaanId: string, durasiMs: number, kodeGalatJaringan: string | null): Promise<HasilMentah> {
-    const [p] = await sql`
-      SELECT status::text, kode_galat, kode_galat_argumen, arah_temuan::text AS arah, kekuatan::text, alasan, bukti_kurang,
-             catatan_pembela, risiko_penguji
-      FROM pemeriksaan WHERE id = ${pemeriksaanId}`;
-    const teks = await sql`
-      SELECT hasil AS t FROM langkah_agen WHERE pemeriksaan_id = ${pemeriksaanId} AND hasil IS NOT NULL
-      UNION ALL SELECT catatan FROM hasil_syarat WHERE pemeriksaan_id = ${pemeriksaanId}
-      UNION ALL SELECT isi FROM argumen WHERE pemeriksaan_id = ${pemeriksaanId}
-      UNION ALL SELECT syarat_kurang FROM argumen WHERE pemeriksaan_id = ${pemeriksaanId} AND syarat_kurang IS NOT NULL
-      UNION ALL SELECT terlihat || ' ' || tidak_pasti FROM temuan_foto WHERE pemeriksaan_id = ${pemeriksaanId}
-      UNION ALL SELECT keterangan FROM perbandingan_foto WHERE pemeriksaan_id = ${pemeriksaanId}`;
-    const rujukan = await sql`
-      SELECT b.nomor FROM argumen a JOIN argumen_bukti ab ON ab.argumen_id = a.id JOIN bukti b ON b.id = ab.bukti_id
-      WHERE a.pemeriksaan_id = ${pemeriksaanId}
-      UNION SELECT b.nomor FROM hasil_syarat h JOIN hasil_syarat_bukti hb ON hb.hasil_syarat_id = h.id JOIN bukti b ON b.id = hb.bukti_id
-      WHERE h.pemeriksaan_id = ${pemeriksaanId}`;
-    const sah = await sql`SELECT nomor FROM bukti WHERE kasus_id = ${kasusId} AND status = 'sah' AND nomor IS NOT NULL`;
-    const [n] = await sql`
-      SELECT count(*) FILTER (WHERE peran = 'foto')::int AS foto, count(*) FILTER (WHERE peran = 'agen')::int AS agen
-      FROM panggilan_model WHERE pemeriksaan_id = ${pemeriksaanId}`;
-    return {
-      id: "",
-      status: p.status === "selesai" ? "selesai" : "gagal",
-      kodeGalat: p.status === "selesai" ? null : (kodeGalatJaringan ?? p.kode_galat ?? "galat_internal"),
-      kodeGalatArgumen: p.kode_galat_argumen,
-      arah: p.arah,
-      kekuatan: p.kekuatan ? KEKUATAN_DB[p.kekuatan as keyof typeof KEKUATAN_DB] : null,
-      teks: [p.alasan, p.bukti_kurang, p.catatan_pembela, p.risiko_penguji, ...teks.map((r) => r.t)].filter((x): x is string => !!x),
-      rujukan: rujukan.map((r) => r.nomor as number),
-      buktiSah: sah.map((r) => r.nomor as number),
-      durasiMs,
-      permintaan: { foto: n.foto, agen: n.agen },
-    };
-  }
+  const bacaHasil = (kasusId: string, pemeriksaanId: string, durasiMs: number, kodeGalatJaringan: string | null) =>
+    bacaHasilPemeriksaan(sql, kasusId, pemeriksaanId, durasiMs, kodeGalatJaringan);
 
   async function jalankan(m: MasukanKasus): Promise<HasilMentah> {
+    if (!browser.connected) {
+      // Pernah terjadi "Connection closed" di antara kasus (penyebab tidak tereproduksi). Buka browser baru;
+      // ini terjadi sebelum kasus dibuat, jadi tidak ada permintaan model yang terpakai.
+      catat(`${m.id}: browser terputus, dibuka ulang.`);
+      browser = await luncurkan();
+    }
     const konteks = await browser.createBrowserContext();
     const page = await konteks.newPage();
     page.setDefaultTimeout(60_000);
@@ -141,11 +176,11 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
       catat(`${m.id}: ${m.foto.length} foto tersimpan.`);
       await page.goto(`${o.baseUrl}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
       const setuju = await page.waitForSelector('section[aria-labelledby="judul-periksa"] input[type=checkbox]');
-      await setuju!.click();
+      await klik(setuju!);
       const tombol = await page.$$('section[aria-labelledby="judul-periksa"] button');
       const mulai = Date.now();
       const respons = page.waitForResponse((r) => r.url().endsWith(`/api/kasus/${kasusId}/periksa`) && r.request().method() === "POST");
-      for (const t of tombol) if ((await t.evaluate((e) => e.textContent ?? "")).includes("Periksa bukti")) await t.click();
+      for (const t of tombol) if ((await t.evaluate((e) => e.textContent ?? "")).includes("Periksa bukti")) await klik(t);
       const r = await respons;
       if (r.status() === 429) throw new KuotaHabis(((await r.json().catch(() => ({}))) as { pesan?: string }).pesan ?? "Kuota habis.");
       if (r.status() !== 202) throw new Error(`Pemeriksaan tidak dimulai (HTTP ${r.status()}).`);
@@ -170,7 +205,21 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
       }
       const h = await bacaHasil(kasusId, pemeriksaanId, Date.now() - mulai, kodeJaringan);
       if (h.kodeGalat === "kuota_habis") throw new KuotaHabis("Kuota harian model habis saat pemeriksaan.");
-      return { ...h, id: m.id };
+      if (o.folderTangkapan) {
+        // Hanya tampilan; galat tangkapan tidak mengubah hasil kasus.
+        try {
+          mkdirSync(o.folderTangkapan, { recursive: true });
+          await page.setViewport({ width: 1440, height: 900 });
+          await page.goto(`${o.baseUrl}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
+          await page.waitForFunction(() => [...document.images].every((i) => i.complete), { timeout: 20_000 }).catch(() => {});
+          const nama = `${m.id}_${h.status}_p${Date.now()}.png`;
+          await page.screenshot({ path: join(o.folderTangkapan, nama) as `${string}.png`, fullPage: true });
+          catat(`${m.id}: tangkapan ${nama}`);
+        } catch (e) {
+          catat(`${m.id}: tangkapan gagal (${(e as Error).message}).`);
+        }
+      }
+      return { ...h, id: m.id, kasusId, pemeriksaanId };
     } catch (e) {
       if (e instanceof KuotaHabis) throw e;
       const pesan = (e as Error).message ?? "";
@@ -183,5 +232,5 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
     }
   }
 
-  return { jalankan, tungguGiliran, tutup: () => browser.close() };
+  return { jalankan, tungguGiliran, tutup: async () => { if (browser.connected) await browser.close(); } };
 }

@@ -25,6 +25,9 @@ export interface HasilMentah {
   buktiSah: number[];
   durasiMs: number;
   permintaan: { foto: number; agen: number };
+  /** Hanya pelaksana asli: id kasus dan pemeriksaan di database, untuk membaca ulang hasil (hanya baca). */
+  kasusId?: string;
+  pemeriksaanId?: string;
 }
 
 export interface Penilaian {

@@ -82,6 +82,7 @@ if (a.asli) {
     modelAgen: cfg.modelAgen,
     tampil: a.tampil,
     catat: console.log,
+    folderTangkapan: join(keluar, "tangkapan"),
   });
   pelaksana = p;
   tutup = p.tutup;
