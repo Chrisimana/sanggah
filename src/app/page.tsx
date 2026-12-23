@@ -6,7 +6,8 @@ import { LabelKekuatan, LabelSyarat } from "@/components/situs/status";
 import { buttonVariants } from "@/components/ui/button";
 import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
 import { kasusContoh } from "@/data/kasus-contoh";
-import { LABEL_STATUS_UJI } from "@/lib/pesan-ai";
+import { batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
+import { LABEL_STATUS_UJI, teksBatasAi } from "@/lib/pesan-ai";
 import { cn } from "@/lib/utils";
 
 const kasusDemo = kasusContoh[0];
@@ -171,14 +172,24 @@ export default function Beranda() {
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             <Link href={`/kasus/${kasusDemo.id}`} className={buttonVariants({ size: "lg" })}>
-              Coba demo
+              Buka kasus contoh
             </Link>
-            <Link href="/kasus" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              Lihat semua kasus
+            <Link
+              href="/kasus/baru"
+              aria-describedby="ket-kasus-baru"
+              className={buttonVariants({ variant: "outline", size: "lg" })}
+            >
+              Buat kasus baru
             </Link>
           </div>
-          <p className="mt-4 text-kecil text-tinta-lembut">
-            Demo memakai kasus simulasi. Tidak perlu daftar atau masuk.
+          <p className="mt-4 max-w-[34rem] text-kecil text-tinta-lembut">
+            Kasus contoh langsung terbuka, tanpa daftar atau masuk, dan tidak memakai kuota AI.{" "}
+            <span id="ket-kasus-baru">
+              Kasus baru memakai foto Anda sendiri. {teksBatasAi(batasPemeriksaanDariEnv(process.env))}
+            </span>{" "}
+            <Link href="/kasus" className="underline">
+              Lihat semua kasus
+            </Link>
           </p>
         </div>
         <CuplikanKasus />
@@ -215,7 +226,7 @@ export default function Beranda() {
         </ol>
         <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-garis pt-6">
           <Link href={`/kasus/${kasusDemo.id}`} className={buttonVariants({ size: "lg" })}>
-            Coba demo
+            Buka kasus contoh
           </Link>
           <p className={cn("max-w-[var(--container-baca)] text-kecil text-tinta-lembut")}>
             Sanggah tidak mengajukan banding untuk Anda, tidak menuduh pembeli menipu, dan bukan

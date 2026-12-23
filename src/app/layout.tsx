@@ -3,6 +3,7 @@ import { Archivo, Atkinson_Hyperlegible } from "next/font/google";
 import { Footer } from "@/components/situs/footer";
 import { Navigasi } from "@/components/situs/navigasi";
 import { PitaSimulasi } from "@/components/situs/pita-simulasi";
+import { alamatSitus, DESKRIPSI_SITUS, JUDUL_SITUS, NAMA_SITUS } from "@/lib/situs";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -18,12 +19,26 @@ const atkinson = Atkinson_Hyperlegible({
 });
 
 export const metadata: Metadata = {
+  metadataBase: alamatSitus(),
   title: {
-    default: "Sanggah: uji bukti banding retur",
-    template: "%s | Sanggah",
+    default: JUDUL_SITUS,
+    template: `%s | ${NAMA_SITUS}`,
   },
-  description:
-    "Prototipe untuk seller: periksa apakah bukti banding retur sudah memenuhi syarat sebelum mengajukan. Semua data adalah simulasi.",
+  description: DESKRIPSI_SITUS,
+  applicationName: NAMA_SITUS,
+  // Gambar pratinjau dari src/app/opengraph-image.tsx (logo yang ada) otomatis dipasang oleh Next.js.
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: NAMA_SITUS,
+    title: JUDUL_SITUS,
+    description: DESKRIPSI_SITUS,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: JUDUL_SITUS,
+    description: DESKRIPSI_SITUS,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

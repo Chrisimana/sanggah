@@ -5,6 +5,11 @@ import { formatWaktu } from "@/lib/waktu";
 export const TEKS_PERSETUJUAN_AI =
   "Foto dan isi kasus dikirim ke layanan AI Google dan dapat dipakai untuk mengembangkan produk mereka. Gunakan data simulasi saja.";
 
+/** Penjelasan batas harian pemeriksaan AI untuk pengunjung, dengan angka dari konfigurasi. */
+export function teksBatasAi(batas: { perSesi: number; global: number }): string {
+  return `Pemeriksaan AI dibatasi ${batas.perSesi} kali per hari untuk setiap pengunjung dan ${batas.global} kali per hari untuk semua pengunjung.`;
+}
+
 export const PESAN_SIBUK_AI = "Layanan AI sedang sibuk, mencoba lagi";
 export const PESAN_MENUNGGU_GILIRAN = "Menunggu giliran";
 

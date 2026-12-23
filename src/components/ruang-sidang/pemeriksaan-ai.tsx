@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -33,12 +34,14 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
   const [setuju, setSetuju] = useState(false);
   const [sedang, setSedang] = useState(false);
   const [pesan, setPesan] = useState<string | null>(null);
+  const [kuotaHabis, setKuotaHabis] = useState(false);
   const jumlahFoto = kasus.bukti.filter((b) => b.url).length;
   const bisa = jumlahFoto > 0 && setuju && !sedang;
 
   async function periksa() {
     setSedang(true);
     setPesan(null);
+    setKuotaHabis(false);
     try {
       const r = await fetch(`/api/kasus/${kasus.uuid}/periksa`, {
         method: "POST",
@@ -48,6 +51,7 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
       const isi = (await r.json().catch(() => null)) as { ok?: boolean; pesan?: string } | null;
       if (!r.ok || !isi?.ok) {
         setPesan(isi?.pesan ?? "Pemeriksaan belum bisa dimulai. Coba lagi.");
+        setKuotaHabis(r.status === 429);
         setSedang(false);
         return;
       }
@@ -93,7 +97,24 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
       <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
         {pesan}
       </p>
+      {kuotaHabis && <TautanKasusContoh />}
     </section>
+  );
+}
+
+/** Saat kuota AI habis: kasus contoh tetap bisa dibuka karena tidak memakai AI. */
+export function TautanKasusContoh() {
+  return (
+    <p className="mt-1 text-kecil">
+      <Link href="/kasus/sim-0412" className="font-bold underline">
+        Buka kasus contoh
+      </Link>{" "}
+      <span className="text-tinta-lembut">atau </span>
+      <Link href="/kasus" className="underline">
+        lihat semua kasus contoh
+      </Link>
+      <span className="text-tinta-lembut">. Kasus contoh tidak memakai kuota AI.</span>
+    </p>
   );
 }
 
@@ -358,6 +379,7 @@ export function PesanGagal({ p }: { p: Pemeriksaan }) {
       <h3 id="judul-gagal" className="text-sedang">Pemeriksaan gagal</h3>
       <p className="mt-1 text-kecil">{pesanGagalAi(p.kodeGalat)}</p>
       <p className="mt-1 text-kecil text-tinta-lembut">Tidak ada hasil yang ditampilkan dari pemeriksaan ini.</p>
+      {p.kodeGalat === "kuota_habis" && <TautanKasusContoh />}
     </section>
   );
 }
@@ -367,6 +389,7 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
   const router = useRouter();
   const [sedang, setSedang] = useState(false);
   const [pesan, setPesan] = useState<string | null>(null);
+  const [kuotaHabis, setKuotaHabis] = useState(p.kodeGalatArgumen === "kuota_habis");
   const bisaLanjut = p.lanjutan < 1;
 
   async function lanjut() {
@@ -377,6 +400,7 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
       const isi = (await r.json().catch(() => null)) as { ok?: boolean; pesan?: string } | null;
       if (!r.ok || !isi?.ok) {
         setPesan(isi?.pesan ?? "Uji argumen belum bisa dilanjutkan. Coba lagi.");
+        if (r.status === 429) setKuotaHabis(true);
         setSedang(false);
         return;
       }
@@ -411,6 +435,7 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
       <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
         {pesan}
       </p>
+      {kuotaHabis && <TautanKasusContoh />}
     </section>
   );
 }

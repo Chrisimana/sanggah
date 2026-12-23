@@ -1,16 +1,38 @@
 /**
- * Pasang aturan CORS pada bucket sanggah-bukti. Menolak bucket lain.
- * Hanya mengizinkan PUT dari origin yang disebut (unggah lewat URL sementara).
+ * Atur CORS bucket sanggah-bukti: http://localhost:3000 selalu dipertahankan, ditambah alamat produksi dari argumen.
+ * Hanya mengizinkan PUT (unggah lewat URL sementara). Menolak bucket lain dan tanda bintang.
+ *
+ *   npm run storage:cors -- https://nama-proyek.vercel.app              tampilkan rencana saja (tanpa mengubah bucket)
+ *   npm run storage:cors -- https://nama-proyek.vercel.app --terapkan   pasang aturan ke bucket
+ *
+ * Beberapa alamat boleh diberikan sekaligus (misalnya domain sendiri). Aturan lama diganti seluruhnya.
  */
 import { config } from "dotenv";
-import { GetBucketCorsCommand, PutBucketCorsCommand } from "@aws-sdk/client-s3";
+import { GetBucketCorsCommand, PutBucketCorsCommand, type CORSRule } from "@aws-sdk/client-s3";
+import { susunOriginCors } from "../src/storage/cors";
 import { bacaKonfigStorage, buatKlienStorage } from "../src/storage/klien";
 
-config({ path: [".env.local", ".env"], quiet: true });
-
 const BUCKET_DIIZINKAN = "sanggah-bukti";
-const ORIGIN = ["http://localhost:3000"];
+const argumen = process.argv.slice(2);
+const terapkan = argumen.includes("--terapkan");
 
+const origin = susunOriginCors(argumen);
+if (!origin.ok) {
+  console.error(`Dibatalkan: ${origin.pesan}`);
+  process.exit(2);
+}
+
+const aturan: CORSRule[] = [
+  {
+    AllowedOrigins: origin.origin,
+    AllowedMethods: ["PUT"],
+    AllowedHeaders: ["content-type"],
+    ExposeHeaders: ["ETag"],
+    MaxAgeSeconds: 3000,
+  },
+];
+
+config({ path: [".env.local", ".env"], quiet: true });
 const k = bacaKonfigStorage();
 if (k.bucket !== BUCKET_DIIZINKAN) {
   console.error(`Dibatalkan: STORAGE_BUCKET bukan ${BUCKET_DIIZINKAN}.`);
@@ -27,21 +49,11 @@ async function tampilkan(label: string) {
   }
 }
 
-await tampilkan("Sebelum:");
-await s3.send(
-  new PutBucketCorsCommand({
-    Bucket: BUCKET_DIIZINKAN,
-    CORSConfiguration: {
-      CORSRules: [
-        {
-          AllowedOrigins: ORIGIN,
-          AllowedMethods: ["PUT"],
-          AllowedHeaders: ["content-type"],
-          ExposeHeaders: ["ETag"],
-          MaxAgeSeconds: 3000,
-        },
-      ],
-    },
-  }),
-);
+await tampilkan("Sekarang:");
+console.log("Rencana:", JSON.stringify(aturan));
+if (!terapkan) {
+  console.log("Belum diterapkan. Tambahkan --terapkan untuk memasang aturan ini ke bucket.");
+  process.exit(0);
+}
+await s3.send(new PutBucketCorsCommand({ Bucket: BUCKET_DIIZINKAN, CORSConfiguration: { CORSRules: aturan } }));
 await tampilkan("Sesudah:");

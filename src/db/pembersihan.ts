@@ -5,60 +5,142 @@ import { schema } from "./klien";
 
 /**
  * Pembersihan data kedaluwarsa. JANGAN dijalankan tanpa izin pemilik proyek.
- * - Kasus pengunjung yang lewat kedaluwarsa_pada: foto di bucket lalu barisnya (turunannya ikut terhapus lewat cascade).
- * - Sesi yang tidak aktif lebih dari 30 hari (beserta keputusan dan log miliknya).
- * - Berkas sementara (tmp/) yang lebih tua dari 1 jam.
- * - Berkas foto yang sudah dihapus seller tetapi gagal dihapus dari bucket (baris "Dihapus seller" yang masih punya kunci).
- * Kasus contoh tidak pernah disentuh.
+ *
+ * Cron harian (`/api/bersihkan`) hanya memanggil {@link bersihkanKasusKedaluwarsa}: kasus pengunjung yang lewat
+ * kedaluwarsa_pada beserta fotonya di bucket. Turunannya (bukti, pemeriksaan, keputusan, log) ikut terhapus lewat
+ * ON DELETE CASCADE. Kasus contoh tidak pernah disentuh: setiap query memuat `contoh = false`.
+ *
+ * {@link bersihkanKedaluwarsa} (hanya lewat `npm run db:bersihkan`, seizin pemilik) juga menghapus sesi yang tidak aktif
+ * lebih dari 30 hari, berkas sementara tmp/ yang lebih tua dari 1 jam, dan berkas foto yang dihapus seller tetapi
+ * gagal dihapus dari bucket.
  */
-export interface HasilPembersihan {
+export interface HasilPembersihanKasus {
   kasus: number;
   objekFoto: number;
+}
+
+export interface HasilPembersihan extends HasilPembersihanKasus {
   sesi: number;
   objekSementara: number;
   objekDihapusSeller: number;
 }
 
 const BATCH_KASUS = 50;
+/** Batas putaran per panggilan (50 x 20 = 1000 kasus), jauh di bawah batas 100 kasus pengunjung aktif. */
+const MAKS_PUTARAN = 20;
 
-async function hapusKunci(s3: S3Client, bucket: string, kunci: string[]) {
+/** Bagian kecil dari Db dan S3Client yang dipakai di sini, agar bisa diuji dengan tiruan tanpa jaringan. */
+export interface Eksekutor {
+  execute(q: ReturnType<typeof sql>): Promise<{ rows: Record<string, unknown>[] }>;
+}
+export interface DbPembersihan extends Eksekutor {
+  transaction<T>(f: (tx: Eksekutor) => Promise<T>): Promise<T>;
+}
+export interface S3Pembersihan {
+  send(perintah: DeleteObjectsCommand | ListObjectsV2Command): Promise<unknown>;
+}
+
+/** Hapus objek di bucket. Melempar galat bila ada objek yang gagal dihapus, agar baris kasus tidak ikut terhapus. */
+export async function hapusKunci(s3: S3Pembersihan, bucket: string, kunci: string[]) {
   let n = 0;
   for (let i = 0; i < kunci.length; i += 1000) {
     const potongan = kunci.slice(i, i + 1000);
     if (!potongan.length) continue;
-    await s3.send(
+    const r = (await s3.send(
       new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: potongan.map((Key) => ({ Key })), Quiet: true } }),
-    );
+    )) as { Errors?: unknown[] } | undefined;
+    if (r?.Errors?.length) throw new Error(`${r.Errors.length} objek gagal dihapus dari bucket`);
     n += potongan.length;
   }
   return n;
 }
 
+const { kasus, bukti } = schema;
+
+/** Syarat kasus yang boleh dibersihkan. Dipakai di semua query di bawah. */
+const syaratKedaluwarsa = sql`${kasus.contoh} = false AND ${kasus.kedaluwarsaPada} < now()`;
+
+/**
+ * Hapus kasus pengunjung yang kedaluwarsa beserta fotonya. Aman bila terpanggil dua kali, juga bersamaan:
+ * - setiap batch berjalan dalam transaksi yang mengunci baris kasusnya (FOR UPDATE SKIP LOCKED), jadi dua pemanggilan
+ *   tidak pernah mengolah kasus yang sama;
+ * - foto dihapus lebih dulu; jika bucket gagal, transaksi dibatalkan dan kasus tetap ada untuk dicoba lagi besok;
+ * - menghapus objek yang sudah tidak ada tidak dianggap galat oleh S3, dan kasus yang sudah terhapus tidak terpilih lagi.
+ */
+export async function bersihkanKasusKedaluwarsa(deps: {
+  db: DbPembersihan;
+  s3: S3Pembersihan;
+  bucket: string;
+}): Promise<HasilPembersihanKasus> {
+  const { db, s3, bucket } = deps;
+  const hasil: HasilPembersihanKasus = { kasus: 0, objekFoto: 0 };
+  for (let putaran = 0; putaran < MAKS_PUTARAN; putaran++) {
+    const n = await db.transaction(async (tx) => {
+      const pilih = await tx.execute(sql`
+        SELECT ${kasus.id} AS id FROM ${kasus}
+        WHERE ${syaratKedaluwarsa}
+        ORDER BY ${kasus.kedaluwarsaPada}
+        LIMIT ${BATCH_KASUS}
+        FOR UPDATE SKIP LOCKED`);
+      const ids = pilih.rows.map((r) => String(r.id));
+      if (!ids.length) return 0;
+      const objek = await tx.execute(sql`
+        SELECT ${bukti.kunciObjek} AS a, ${bukti.kunciSementara} AS b FROM ${bukti}
+        WHERE ${inArray(bukti.kasusId, ids)}`);
+      const kunci = objek.rows.flatMap((o) => [o.a, o.b]).filter((k): k is string => typeof k === "string" && k.length > 0);
+      hasil.objekFoto += await hapusKunci(s3, bucket, kunci);
+      const hapus = await tx.execute(sql`
+        DELETE FROM ${kasus}
+        WHERE ${inArray(kasus.id, ids)} AND ${syaratKedaluwarsa}
+        RETURNING ${kasus.id} AS id`);
+      hasil.kasus += hapus.rows.length;
+      return ids.length;
+    });
+    if (n < BATCH_KASUS) break;
+  }
+  return hasil;
+}
+
+/** Hitungan baris dan objek yang AKAN dihapus cron, tanpa menghapus apa pun. */
+export interface HitunganKedaluwarsa {
+  kasus: number;
+  bukti: number;
+  objekFoto: number;
+  pemeriksaan: number;
+  keputusan: number;
+  log: number;
+  kasusContohIkut: number;
+}
+
+export async function hitungKasusKedaluwarsa(db: Eksekutor): Promise<HitunganKedaluwarsa> {
+  const r = await db.execute(sql`
+    WITH k AS (SELECT ${kasus.id} AS id FROM ${kasus} WHERE ${syaratKedaluwarsa})
+    SELECT
+      (SELECT count(*)::int FROM k) AS kasus,
+      (SELECT count(*)::int FROM bukti b WHERE b.kasus_id IN (SELECT id FROM k)) AS bukti,
+      (SELECT (count(b.kunci_objek) + count(b.kunci_sementara))::int FROM bukti b WHERE b.kasus_id IN (SELECT id FROM k)) AS "objekFoto",
+      (SELECT count(*)::int FROM pemeriksaan p WHERE p.kasus_id IN (SELECT id FROM k)) AS pemeriksaan,
+      (SELECT count(*)::int FROM keputusan x JOIN pemeriksaan p ON p.id = x.pemeriksaan_id WHERE p.kasus_id IN (SELECT id FROM k)) AS keputusan,
+      (SELECT count(*)::int FROM log_aktivitas l WHERE l.kasus_id IN (SELECT id FROM k)) AS log,
+      (SELECT count(*)::int FROM k JOIN kasus x ON x.id = k.id WHERE x.contoh) AS "kasusContohIkut"`);
+  const b = r.rows[0] ?? {};
+  const angka = (v: unknown) => Number(v ?? 0);
+  return {
+    kasus: angka(b.kasus),
+    bukti: angka(b.bukti),
+    objekFoto: angka(b.objekFoto),
+    pemeriksaan: angka(b.pemeriksaan),
+    keputusan: angka(b.keputusan),
+    log: angka(b.log),
+    kasusContohIkut: angka(b.kasusContohIkut),
+  };
+}
+
+/** Pembersihan lengkap untuk `npm run db:bersihkan` (seizin pemilik). Tidak dipanggil cron. */
 export async function bersihkanKedaluwarsa(deps: { db: Db; s3: S3Client; bucket: string }): Promise<HasilPembersihan> {
   const { db, s3, bucket } = deps;
-  const hasil: HasilPembersihan = { kasus: 0, objekFoto: 0, sesi: 0, objekSementara: 0, objekDihapusSeller: 0 };
-
-  for (;;) {
-    const kasusLewat = await db
-      .select({ id: schema.kasus.id })
-      .from(schema.kasus)
-      .where(and(eq(schema.kasus.contoh, false), lt(schema.kasus.kedaluwarsaPada, sql`now()`)))
-      .limit(BATCH_KASUS);
-    if (kasusLewat.length === 0) break;
-    const ids = kasusLewat.map((k) => k.id);
-    const objek = await db
-      .select({ a: schema.bukti.kunciObjek, b: schema.bukti.kunciSementara })
-      .from(schema.bukti)
-      .where(inArray(schema.bukti.kasusId, ids));
-    const kunci = objek.flatMap((o) => [o.a, o.b]).filter((k): k is string => !!k);
-    // Hapus foto dulu; jika gagal, baris kasus tidak dihapus sehingga bisa dicoba lagi.
-    hasil.objekFoto += await hapusKunci(s3, bucket, kunci);
-    const terhapus = await db
-      .delete(schema.kasus)
-      .where(and(inArray(schema.kasus.id, ids), eq(schema.kasus.contoh, false)))
-      .returning({ id: schema.kasus.id });
-    hasil.kasus += terhapus.length;
-  }
+  const dasar = await bersihkanKasusKedaluwarsa({ db: db as unknown as DbPembersihan, s3, bucket });
+  const hasil: HasilPembersihan = { ...dasar, sesi: 0, objekSementara: 0, objekDihapusSeller: 0 };
 
   const sesiLama = await db
     .delete(schema.sesi)

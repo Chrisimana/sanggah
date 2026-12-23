@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
+import { teksBatasAi } from "@/lib/pesan-ai";
 import { bacaAman } from "@/lib/server/galat";
 import { sisaKuotaSesi } from "@/lib/server/kasus-repo";
 import { ambilSesiId } from "@/lib/server/sesi";
@@ -15,6 +18,10 @@ export default async function HalamanKasusBaru() {
       <p className="mt-2 max-w-[var(--container-baca)] text-tinta-lembut">
         Isi data pesanan, lalu tambahkan foto bukti. Kasus dan fotonya tersimpan selama 24 jam lalu kedaluwarsa. Setelah foto
         terunggah, Anda bisa meminta agen AI memeriksa bukti di ruang sidang.
+      </p>
+      <p className="mt-2 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
+        {teksBatasAi(batasPemeriksaanDariEnv(process.env))} Kalau kuota habis,{" "}
+        <Link href="/kasus" className="underline">kasus contoh</Link> tetap bisa dibuka tanpa kuota.
       </p>
       <FormulirKasus sisaKuota={sisaKuota} />
     </div>
