@@ -153,18 +153,12 @@ async function muatDataAgen(kasusId: string) {
     db.select().from(bukti).where(and(eq(bukti.kasusId, kasusId), eq(bukti.status, "sah"))).orderBy(asc(bukti.nomor)),
     db.select().from(schema.pesanChat).where(eq(schema.pesanChat.kasusId, kasusId)).orderBy(asc(schema.pesanChat.urutan)),
   ]);
-  const iso = (d: Date | null) => (d ? d.toISOString() : null);
   const data: DataKasusAgen = {
     kategori: k.aturanId as KategoriRetur,
-    nomorPesanan: k.nomorPesanan,
-    judul: k.judul,
     produk: k.produk,
     varian: k.varian,
     jumlah: k.jumlah,
     harga: k.harga,
-    dikirim: iso(k.dikirimPada),
-    returDiajukan: iso(k.returDiajukanPada),
-    paketReturDiterima: iso(k.paketReturDiterimaPada),
     alasanPembeli: k.alasanPembeli,
     tuntutan: k.tuntutan,
     klaimSeller: k.klaimSeller,

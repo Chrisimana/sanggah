@@ -173,14 +173,6 @@
     clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%, 0 7px);
     border-radius: var(--radius-penanda);
   }
-  /* Pita simulasi: garis miring tipis di tepi bawah */
-  .pita-simulasi {
-    background-image: repeating-linear-gradient(
-      -45deg,
-      var(--color-penanda) 0 8px,
-      var(--color-tinta) 8px 16px
-    );
-  }
 }
 
 /* Gerak sorotan bukti: satu-satunya animasi, dan mati bila diminta */
@@ -209,13 +201,28 @@
 
 /*
   Cetak berkas banding (A4). Tetap terbaca hitam putih: status selalu berupa teks, penanda bukti diberi bingkai.
-  "Simulasi" dan nomor halaman ada di kotak tepi halaman (Chromium/Edge); kepala berkas juga menulis Simulasi.
+  Label di kotak tepi halaman (Chromium/Edge) dan nomor halaman. "Simulasi" HANYA untuk kasus contoh (berkas-contoh);
+  kasus pengguna memakai "Bukan dokumen resmi Shopee". Kepala dan kaki berkas juga menulis label yang sama.
 */
 @page berkas {
   size: A4;
   margin: 18mm 14mm 18mm;
   @top-center {
-    content: "SIMULASI. Berkas banding dari Sanggah, tidak dikirim ke Shopee.";
+    content: "Berkas banding dari Sanggah. Bukan dokumen resmi Shopee. Tidak dikirim ke Shopee.";
+    font-size: 8pt;
+    color: #000;
+  }
+  @bottom-center {
+    content: "Halaman " counter(page) " dari " counter(pages);
+    font-size: 8pt;
+    color: #000;
+  }
+}
+@page berkas-contoh {
+  size: A4;
+  margin: 18mm 14mm 18mm;
+  @top-center {
+    content: "SIMULASI. Berkas banding kasus contoh dari Sanggah, tidak dikirim ke Shopee.";
     font-size: 8pt;
     color: #000;
   }
@@ -226,6 +233,21 @@
   }
 }
 @page berkas-usang {
+  size: A4;
+  margin: 18mm 14mm 18mm;
+  @top-center {
+    content: "BUKAN VERSI TERBARU: perlu ditinjau lagi. Bukan dokumen resmi Shopee.";
+    font-size: 8pt;
+    font-weight: 700;
+    color: #000;
+  }
+  @bottom-center {
+    content: "Halaman " counter(page) " dari " counter(pages);
+    font-size: 8pt;
+    color: #000;
+  }
+}
+@page berkas-contoh-usang {
   size: A4;
   margin: 18mm 14mm 18mm;
   @top-center {
@@ -250,8 +272,14 @@
   .berkas {
     page: berkas;
   }
+  .berkas.berkas-contoh {
+    page: berkas-contoh;
+  }
   .berkas.berkas-usang {
     page: berkas-usang;
+  }
+  .berkas.berkas-contoh.berkas-usang {
+    page: berkas-contoh-usang;
   }
   .berkas h1,
   .berkas h2 {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { kelasKontrol } from "@/components/ui/input";
@@ -8,18 +9,18 @@ import { Label } from "@/components/ui/label";
 import { Penanda } from "@/components/situs/penanda";
 import { JENIS_FOTO_UNGGAH, LABEL_JENIS_FOTO, type IdBukti } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { GalatFoto, kecilkanFoto } from "./kecilkan-foto";
+import { GalatFoto, type HasilFoto } from "./kecilkan-foto";
+import { PenutupFoto } from "./penutup-foto";
 
 type JenisUnggah = (typeof JENIS_FOTO_UNGGAH)[number];
-type Tahap = "antre" | "mengecilkan" | "mengunggah" | "memeriksa" | "sah" | "gagal";
+type Tahap = "antre" | "mengunggah" | "memeriksa" | "sah" | "gagal";
 
+/** Item hanya memegang hasil yang sudah ditutup; nama berkas asli tidak disimpan, ditampilkan, atau dikirim. */
 interface Item {
   kunci: string;
-  nama: string;
   jenis: JenisUnggah;
-  berkas: File;
-  hasil?: { blob: Blob; tipe: "image/webp" | "image/jpeg" };
-  pratinjau?: string;
+  hasil: HasilFoto;
+  pratinjau: string;
   tahap: Tahap;
   pesan?: string;
   kode?: IdBukti;
@@ -27,7 +28,6 @@ interface Item {
 
 const LABEL_TAHAP: Record<Tahap, string> = {
   antre: "Menunggu giliran",
-  mengecilkan: "Mengecilkan foto…",
   mengunggah: "Mengunggah…",
   memeriksa: "Memeriksa berkas…",
   sah: "Sah",
@@ -50,7 +50,10 @@ async function kirimJson<T>(url: string, isi?: unknown): Promise<T> {
   return data as T;
 }
 
-/** Unggah foto bukti satu per satu, agar nomor B mengikuti urutan pilihan. */
+/**
+ * Unggah foto bukti satu per satu, agar nomor B mengikuti urutan unggah. Setiap foto melewati alat penutup
+ * (PenutupFoto) dulu; yang diunggah hanya hasil yang sudah ditutup dan dikecilkan.
+ */
 export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slotTersisa: number }) {
   const router = useRouter();
   const id = useId();
@@ -59,6 +62,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
   const [daftar, setDaftar] = useState<Item[]>([]);
   const [sibuk, setSibuk] = useState(false);
   const [tersimpan, setTersimpan] = useState<string | null>(null);
+  const [disunting, setDisunting] = useState<{ berkas: File; jenis: JenisUnggah } | null>(null);
   const masukan = useRef<HTMLInputElement>(null);
 
   const dipakai = daftar.filter((i) => i.tahap !== "gagal" && i.tahap !== "sah").length;
@@ -70,12 +74,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
   async function proses(item: Item) {
     let buktiId: string | null = null;
     try {
-      let hasil = item.hasil;
-      if (!hasil) {
-        ubah(item.kunci, { tahap: "mengecilkan", pesan: undefined });
-        hasil = await kecilkanFoto(item.berkas);
-        ubah(item.kunci, { hasil, pratinjau: URL.createObjectURL(hasil.blob) });
-      }
+      const hasil = item.hasil;
       ubah(item.kunci, { tahap: "mengunggah", pesan: undefined });
       const slot = await kirimJson<{ buktiId: string; url: string; tipeKonten: string }>(
         `/api/kasus/${kasusId}/unggah`,
@@ -94,6 +93,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
       buktiId = null;
       // Foto sah tampil di daftar foto dari server (dengan Hapus dan Ganti jenis), jadi keluar dari daftar proses ini.
       setDaftar((lama) => lama.filter((i) => i.kunci !== item.kunci));
+      URL.revokeObjectURL(item.pratinjau);
       setTersimpan(`Foto ${sah.kode} tersimpan.`);
       // Setelah satu foto terunggah, pilihan kembali ke "Pilih jenis foto".
       setJenis("");
@@ -114,44 +114,36 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
   }
 
   function pilih(files: FileList | null) {
-    if (!files?.length) return;
-    if (!jenis) {
-      if (masukan.current) masukan.current.value = "";
-      return;
-    }
-    const baru = Array.from(files)
-      .slice(0, sisa)
-      .map((berkas, i): Item => ({ kunci: `${Date.now()}-${i}`, nama: berkas.name, jenis, berkas, tahap: "antre" }));
-    const kelebihan = files.length - baru.length;
-    setDaftar((lama) => [
-      ...lama,
-      ...baru,
-      ...(kelebihan > 0
-        ? [
-            {
-              kunci: `lebih-${Date.now()}`,
-              nama: `${kelebihan} foto lainnya`,
-              jenis,
-              berkas: files[0],
-              tahap: "gagal" as const,
-              pesan: "Tidak diproses: maksimal 6 foto per kasus.",
-            },
-          ]
-        : []),
-    ]);
+    const berkas = files?.[0];
     if (masukan.current) masukan.current.value = "";
-    void jalankan(baru);
+    if (!berkas || !jenis || sisa < 1) return;
+    setTersimpan(null);
+    setDisunting({ berkas, jenis });
+  }
+
+  function siap(hasil: HasilFoto) {
+    if (!disunting) return;
+    const item: Item = {
+      kunci: `${Date.now()}`,
+      jenis: disunting.jenis,
+      hasil,
+      pratinjau: URL.createObjectURL(hasil.blob),
+      tahap: "antre",
+    };
+    setDisunting(null);
+    setDaftar((lama) => [...lama, item]);
+    void jalankan([item]);
   }
 
   return (
     <section aria-labelledby={`${id}-judul`} className="@container space-y-3">
       <h3 id={`${id}-judul`} className="text-sedang">Tambah foto bukti</h3>
       <p className="text-kecil text-tinta-lembut">
-        Foto dikecilkan di browser (maks 1600 px, di bawah 2 MB) dan metadata lokasinya dibuang sebelum
-        diunggah. Sisa slot: <strong className="angka text-tinta">{sisa}</strong> dari 6.
+        Sebelum diunggah, Anda menutup data pribadi di foto. Foto lalu dikecilkan di browser (maks 1600 px, di
+        bawah 2 MB) tanpa metadata lokasi. Sisa slot: <strong className="angka text-tinta">{sisa}</strong> dari 6.
       </p>
       <p className="border-l-4 border-lemah bg-lemah-muda px-3 py-1.5 text-kecil font-bold text-lemah">
-        Jangan unggah data asli pembeli.
+        Jangan unggah data pribadi pembeli. Tutup nama, alamat, nomor telepon, dan barcode di foto.
       </p>
       <p role="status" aria-live="polite" className="min-h-5 text-kecil font-bold text-kuat">
         {tersimpan}
@@ -186,10 +178,9 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
                 id={`${id}-berkas`}
                 type="file"
                 accept="image/*"
-                multiple
                 tabIndex={-1}
                 aria-hidden
-                disabled={sibuk || !jenis}
+                disabled={sibuk || !jenis || !!disunting}
                 onChange={(e) => pilih(e.target.files)}
                 className="sr-only"
               />
@@ -198,7 +189,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
                 type="button"
                 variant="outline"
                 className="h-11 w-full @md:w-auto"
-                disabled={sibuk || !jenis}
+                disabled={sibuk || !jenis || !!disunting}
                 aria-describedby={`${id}-jenis-bantuan`}
                 onClick={() => masukan.current?.click()}
               >
@@ -206,9 +197,16 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
               </Button>
             </div>
           </div>
+          <p className="text-kecil">
+            <Link href="/privasi" className="underline underline-offset-2">
+              Bagaimana foto disimpan
+            </Link>
+          </p>
           <p id={`${id}-jenis-bantuan`} className="text-kecil text-tinta-lembut">
             {jenis
-              ? `Foto berikutnya dicatat sebagai ${LABEL_JENIS_FOTO[jenis].toLowerCase()}.`
+              ? jenis === "label_resi"
+                ? "Foto label resi tertutup seluruhnya; Anda hanya membuka bagian nomor resi."
+                : `Foto berikutnya dicatat sebagai ${LABEL_JENIS_FOTO[jenis].toLowerCase()}.`
               : "Pilih jenis foto dulu. Tombol pilih foto aktif setelah jenis dipilih."}
           </p>
         </div>
@@ -220,15 +218,10 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
         <ul className="space-y-2" aria-label="Foto yang diproses" aria-live="polite">
           {daftar.map((i) => (
             <li key={i.kunci} className="flex items-start gap-3 border-t border-garis pt-2 first:border-t-0">
-              {i.pratinjau ? (
-                // eslint-disable-next-line @next/next/no-img-element -- pratinjau lokal (blob:), bukan aset situs
-                <img src={i.pratinjau} alt="" className="h-12 w-16 shrink-0 object-cover ring-1 ring-garis" />
-              ) : (
-                <span aria-hidden className="h-12 w-16 shrink-0 bg-meja-gelap" />
-              )}
+              {/* eslint-disable-next-line @next/next/no-img-element -- pratinjau lokal (blob:), bukan aset situs */}
+              <img src={i.pratinjau} alt="" className="h-12 w-16 shrink-0 object-cover ring-1 ring-garis" />
               <div className="min-w-0 flex-1 text-kecil">
-                <p className="truncate font-bold">{i.nama}</p>
-                <p className="text-tinta-lembut">{LABEL_JENIS_FOTO[i.jenis]}</p>
+                <p className="font-bold">Foto baru: {LABEL_JENIS_FOTO[i.jenis].toLowerCase()}</p>
                 <p className={cn("font-bold", i.tahap === "gagal" ? "text-lemah" : "text-tinta")}>
                   {i.tahap === "sah" && i.kode ? (
                     <span className="inline-flex items-center gap-1.5">
@@ -240,7 +233,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
                   {i.pesan && <span className="block font-normal">{i.pesan}</span>}
                 </p>
               </div>
-              {i.tahap === "gagal" && !i.kunci.startsWith("lebih-") && (
+              {i.tahap === "gagal" && (
                 <Button size="sm" variant="outline" disabled={sibuk || sisa < 1} onClick={() => void jalankan([i])}>
                   Coba lagi
                 </Button>
@@ -248,6 +241,15 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
             </li>
           ))}
         </ul>
+      )}
+      {disunting && (
+        <PenutupFoto
+          key={`${disunting.berkas.lastModified}-${disunting.berkas.size}`}
+          berkas={disunting.berkas}
+          jenis={disunting.jenis}
+          onBatal={() => setDisunting(null)}
+          onSiap={siap}
+        />
       )}
     </section>
   );

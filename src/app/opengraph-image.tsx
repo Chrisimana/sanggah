@@ -42,7 +42,7 @@ export default async function GambarPratinjau() {
             Periksa bukti banding retur terhadap syarat, lalu lihat celahnya lebih dulu.
           </div>
           <div style={{ marginTop: 18, fontSize: 26, color: "#4A544F" }}>
-            Prototipe dengan data simulasi. Tidak berafiliasi dengan Shopee.
+            Untuk seller Shopee. Tidak berafiliasi dengan Shopee.
           </div>
         </div>
       </div>

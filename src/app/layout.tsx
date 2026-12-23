@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Archivo, Atkinson_Hyperlegible } from "next/font/google";
 import { Footer } from "@/components/situs/footer";
 import { Navigasi } from "@/components/situs/navigasi";
-import { PitaSimulasi } from "@/components/situs/pita-simulasi";
 import { alamatSitus, DESKRIPSI_SITUS, JUDUL_SITUS, NAMA_SITUS } from "@/lib/situs";
 import "./globals.css";
 
@@ -51,7 +50,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Langsung ke isi
         </a>
-        <PitaSimulasi />
         <Navigasi />
         <main id="isi" className="flex-1">
           {children}

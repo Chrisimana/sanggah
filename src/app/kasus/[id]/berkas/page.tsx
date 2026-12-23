@@ -1,3 +1,4 @@
+import { CATATAN_FOTO_RESI, catatanBerkas, labelKasus } from "@/lib/label-kasus";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -132,18 +133,18 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
         </div>
 
         <article
-          className={`berkas lembar mt-4 p-[var(--spacing-panel)] sm:p-8 print:border-0 print:p-0 ${usang ? "berkas-usang" : ""}`}
+          className={`berkas lembar mt-4 p-[var(--spacing-panel)] sm:p-8 print:border-0 print:p-0 ${kasus.contoh ? "berkas-contoh" : ""} ${usang ? "berkas-usang" : ""}`}
           aria-labelledby="judul-berkas"
         >
           <header className="border-b-2 border-tinta pb-3">
-            <p className="cap text-kecil">SIMULASI. Bukan dokumen resmi Shopee.</p>
+            <p className="cap text-kecil">{kasus.contoh ? "SIMULASI. Bukan dokumen resmi Shopee." : "Bukan dokumen resmi Shopee."}</p>
             <h1 id="judul-berkas" className="text-besar sm:text-[2rem]">Berkas banding retur</h1>
             <p className="mt-1 text-kecil">
               Disusun Sanggah dari keputusan seller. Berkas ini tidak dikirim otomatis ke Shopee. Sanggah tidak berafiliasi
               dengan Shopee.
             </p>
             <p className="angka mt-1 text-kecil text-tinta-lembut">
-              {kasus.contoh ? "Kasus contoh simulasi" : "Kasus Anda, data simulasi"}. Disetujui seller{" "}
+              {labelKasus(kasus.contoh)}. Disetujui seller{" "}
               {formatWaktu(setuju.keputusan.waktu)} WIB. Pemeriksaan: {p.sumber === "ai" ? "layanan AI Google" : "simulasi contoh"}.
             </p>
             {usang && (
@@ -252,6 +253,10 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
                           {belum && <span className="border border-tinta px-1 font-bold">Belum diperiksa AI</span>}
                         </figcaption>
                         <FotoBerkas b={b} />
+                        {/* Foto resi kasus pengguna sudah ditutup seller; resi lengkap dilampirkan langsung di Shopee. */}
+                        {b.jenis === "label_resi" && !kasus.contoh && (
+                          <p className="berkas-catatan-resi mt-1 text-kecil font-bold">{CATATAN_FOTO_RESI}</p>
+                        )}
                       </figure>
                     </li>
                   );
@@ -291,8 +296,7 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
           </section>
 
           <footer className="mt-6 border-t-2 border-tinta pt-2 text-kecil">
-            Simulasi. Disusun Sanggah dari keputusan seller; keputusan banding ada di tangan Shopee. Tidak dikirim ke Shopee.
-            Tidak berafiliasi dengan Shopee.
+            {catatanBerkas(kasus.contoh)} Tidak berafiliasi dengan Shopee.
           </footer>
         </article>
 

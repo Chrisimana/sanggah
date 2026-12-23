@@ -20,4 +20,4 @@ export function alamatSitus(env: Record<string, string | undefined> = process.en
 export const NAMA_SITUS = "Sanggah";
 export const JUDUL_SITUS = "Sanggah: uji bukti banding retur";
 export const DESKRIPSI_SITUS =
-  "Prototipe untuk seller: periksa apakah bukti banding retur sudah memenuhi syarat Shopee sebelum mengajukan, lalu lihat alasan banding dibantah lebih dulu. Semua data adalah simulasi.";
+  "Untuk seller: periksa apakah bukti banding retur sudah memenuhi syarat Shopee sebelum mengajukan, lalu lihat alasan banding dibantah lebih dulu. Kasus contoh memakai data simulasi.";

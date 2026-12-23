@@ -22,7 +22,7 @@ function CuplikanKasus() {
     <figure className="lembar">
       <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-garis px-[var(--spacing-panel)] py-2 text-kecil">
         <span>
-          <span className="border border-tinta-lembut px-1.5 font-bold text-tinta-lembut">Simulasi</span>{" "}
+          <span className="border border-tinta-lembut px-1.5 font-bold text-tinta-lembut">Kasus contoh simulasi</span>{" "}
           <span className="font-bold">{k.judul}</span>
         </span>
         <span className="angka text-tinta-lembut">{k.nomorPesanan}</span>

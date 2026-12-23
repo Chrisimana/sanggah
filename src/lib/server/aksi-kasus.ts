@@ -1,13 +1,17 @@
 "use server";
 
 import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { after } from "next/server";
 import { z } from "zod";
 import { ambilDb, schema } from "@/db/klien";
+import { bersihkanKasusKedaluwarsa, type DbPembersihan } from "@/db/pembersihan";
+import { TEKS_PERNYATAAN_DATA } from "@/lib/label-kasus";
+import { samarkanKontak } from "@/lib/samarkan";
 import { dariDbKekuatan, keDbKekuatan } from "@/db/peta";
 import { MAKS_TEKS_ARGUMEN, teksSellerUntukDisimpan } from "@/lib/keputusan";
 import { ATURAN_SHOPEE, ATURAN_VERSI } from "@/data/aturan-shopee";
 import { DAFTAR_KEKUATAN, type KategoriRetur } from "@/lib/types";
-import { GalatPengguna, jalankanAksi, type HasilAksi } from "./galat";
+import { catatGalat, GalatPengguna, jalankanAksi, type HasilAksi } from "./galat";
 import {
   cariBarisKasus,
   MAKS_KASUS_AKTIF_GLOBAL,
@@ -16,11 +20,23 @@ import {
 } from "./kasus-repo";
 import { keadaanKeputusan } from "./keputusan-repo";
 import { ambilSesiId, pastikanSesi } from "./sesi";
+import { ambilStorage } from "./storage";
 
 /** Kunci advisory global untuk batas 100 kasus pengunjung aktif. */
 const KUNCI_KUOTA_GLOBAL = 7_241_001;
 
+/** Nomor telepon dan email di teks bebas disamarkan SEBELUM batas panjang diperiksa dan sebelum disimpan. */
+const samarkan = (v: string) => samarkanKontak(v).teks;
+
 const teks = (min: number, maks: number, nama: string) =>
+  z
+    .string({ error: `${nama} wajib diisi.` })
+    .trim()
+    .transform(samarkan)
+    .pipe(z.string().min(min, `${nama} minimal ${min} karakter.`).max(maks, `${nama} maksimal ${maks} karakter.`));
+
+/** Teks tanpa penyamaran: hanya untuk nomor pesanan (dibutuhkan seller di berkas banding, tidak dikirim ke AI). */
+const teksPolos = (min: number, maks: number, nama: string) =>
   z
     .string({ error: `${nama} wajib diisi.` })
     .trim()
@@ -31,7 +47,8 @@ const opsional = (maks: number, nama: string) =>
   z
     .string()
     .trim()
-    .max(maks, `${nama} maksimal ${maks} karakter.`)
+    .transform(samarkan)
+    .pipe(z.string().max(maks, `${nama} maksimal ${maks} karakter.`))
     .transform((v) => v || null);
 
 const POLA_WAKTU = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -55,7 +72,7 @@ const SkemaChat = z
   .max(20, "Maksimal 20 pesan chat.");
 
 const SkemaKasusBaru = z.object({
-  nomorPesanan: teks(3, 40, "Nomor pesanan"),
+  nomorPesanan: teksPolos(3, 40, "Nomor pesanan"),
   produk: teks(2, 120, "Nama produk"),
   varian: opsional(80, "Varian"),
   jumlah: z.coerce.number({ error: "Jumlah harus angka." }).int("Jumlah harus bilangan bulat.").min(1).max(999),
@@ -92,8 +109,8 @@ const SkemaKasusBaru = z.object({
       }
     })
     .pipe(SkemaChat),
-  konfirmasiSimulasi: z.literal("ya", {
-    error: "Centang pernyataan bahwa data dan foto ini simulasi.",
+  pernyataanData: z.literal("ya", {
+    error: `Centang pernyataan: ${TEKS_PERNYATAAN_DATA}`,
   }),
 });
 
@@ -156,7 +173,7 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
           returDiajukanPada: d.returDiajukan,
           paketReturDiterimaPada: d.paketReturDiterima,
           batasBanding: d.batasBanding,
-          konfirmasiSimulasiPada: sql`now()`,
+          pernyataanDataPada: sql`now()`,
           kedaluwarsaPada: sql`now() + make_interval(hours => ${UMUR_KASUS_JAM})`,
         })
         .returning({ id: schema.kasus.id });
@@ -173,12 +190,27 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
         kasusId: k.id,
         sesiId,
         pelaku: "seller",
-        aksi: `Membuat kasus ${d.nomorPesanan} (${ATURAN_SHOPEE[d.kategori].judul})`,
+        aksi: `Membuat kasus (${ATURAN_SHOPEE[d.kategori].judul})`,
       });
       return k.id;
     });
+    // Pembersihan kecil kasus kedaluwarsa setelah respons terkirim: tidak memperlambat seller.
+    // Cron harian tetap ada; ini hanya agar kasus lama terhapus lebih cepat dari sekali sehari.
+    after(bersihkanKecil);
     return { id };
   });
+}
+
+/** Batas pembersihan kecil per kasus baru: satu batch berisi paling banyak 5 kasus kedaluwarsa. */
+const BATAS_BERSIH_KECIL = { batch: 5, putaran: 1 } as const;
+
+async function bersihkanKecil() {
+  try {
+    const { s3, bucket } = ambilStorage();
+    await bersihkanKasusKedaluwarsa({ db: ambilDb() as unknown as DbPembersihan, s3, bucket, batas: BATAS_BERSIH_KECIL });
+  } catch (e) {
+    catatGalat("bersihkanKecil", e);
+  }
 }
 
 const SkemaKeputusan = z
@@ -187,7 +219,7 @@ const SkemaKeputusan = z
     pemeriksaanId: z.uuid(),
     aksi: z.enum(["setujui", "ubah", "tolak", "batal"]),
     kekuatanSeller: z.enum(DAFTAR_KEKUATAN as unknown as ["Kuat", "Perlu bukti", "Lemah"]).optional(),
-    catatan: z.string().trim().max(300, "Catatan maksimal 300 karakter.").optional(),
+    catatan: z.string().trim().transform(samarkan).pipe(z.string().max(300, "Catatan maksimal 300 karakter.")).optional(),
     /** Kunci per kiriman formulir dari browser: kiriman ganda dengan kunci sama tidak membuat baris baru. */
     kunci: z.uuid(),
     /** Hanya Setujui: semua argumen Pembela pemeriksaan ini, dipakai atau tidak, dengan teks akhirnya. */
@@ -196,7 +228,7 @@ const SkemaKeputusan = z
         z.object({
           argumenId: z.uuid(),
           dipakai: z.boolean(),
-          teks: z.string().max(2_000),
+          teks: z.string().max(2_000).transform(samarkan),
         }),
       )
       .max(10)

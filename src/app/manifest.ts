@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Sanggah: uji bukti banding retur",
     short_name: "Sanggah",
-    description: "Prototipe simulasi untuk menguji bukti banding retur sebelum diajukan.",
+    description: "Uji bukti banding retur sebelum diajukan.",
     start_url: "/",
     display: "standalone",
     background_color: "#e4e8e3",

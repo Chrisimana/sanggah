@@ -2,6 +2,7 @@ import { DeleteObjectsCommand, ListObjectsV2Command, type S3Client } from "@aws-
 import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Db } from "./klien";
 import { schema } from "./klien";
+import { MENIT_MACET, STATUS_PEMERIKSAAN_AKTIF } from "@/lib/status-pemeriksaan";
 
 /**
  * Pembersihan data kedaluwarsa. JANGAN dijalankan tanpa izin pemilik proyek.
@@ -71,16 +72,20 @@ export async function bersihkanKasusKedaluwarsa(deps: {
   db: DbPembersihan;
   s3: S3Pembersihan;
   bucket: string;
+  /** Batas per panggilan. Bawaan untuk cron: batch 50, maks 20 putaran. Pembersihan kecil saat kasus dibuat: lebih kecil. */
+  batas?: { batch: number; putaran: number };
 }): Promise<HasilPembersihanKasus> {
   const { db, s3, bucket } = deps;
+  const batch = deps.batas?.batch ?? BATCH_KASUS;
+  const maksPutaran = deps.batas?.putaran ?? MAKS_PUTARAN;
   const hasil: HasilPembersihanKasus = { kasus: 0, objekFoto: 0 };
-  for (let putaran = 0; putaran < MAKS_PUTARAN; putaran++) {
+  for (let putaran = 0; putaran < maksPutaran; putaran++) {
     const n = await db.transaction(async (tx) => {
       const pilih = await tx.execute(sql`
         SELECT ${kasus.id} AS id FROM ${kasus}
         WHERE ${syaratKedaluwarsa}
         ORDER BY ${kasus.kedaluwarsaPada}
-        LIMIT ${BATCH_KASUS}
+        LIMIT ${batch}
         FOR UPDATE SKIP LOCKED`);
       const ids = pilih.rows.map((r) => String(r.id));
       if (!ids.length) return 0;
@@ -96,9 +101,55 @@ export async function bersihkanKasusKedaluwarsa(deps: {
       hasil.kasus += hapus.rows.length;
       return ids.length;
     });
-    if (n < BATCH_KASUS) break;
+    if (n < batch) break;
   }
   return hasil;
+}
+
+export type HasilHapusKasus = "dihapus" | "tidak_ada" | "berjalan";
+
+/**
+ * "Hapus kasus ini sekarang" oleh pemiliknya. Urutan sama dengan cron: kunci baris kasus, hapus foto di bucket,
+ * lalu hapus baris (turunannya ikut lewat ON DELETE CASCADE). Galat bucket membatalkan transaksi, jadi baris tidak
+ * pernah hilang sementara fotonya masih ada.
+ * - Hanya kasus pengunjung milik sesi ini yang belum kedaluwarsa; selain itu "tidak_ada" (404).
+ * - Ditolak ("berjalan", 409) bila pemeriksaan AI atau uji argumen masih berjalan dan belum macet.
+ */
+export async function hapusKasusPengguna(deps: {
+  db: DbPembersihan;
+  s3: S3Pembersihan;
+  bucket: string;
+  kasusId: string;
+  sesiId: string;
+}): Promise<HasilHapusKasus> {
+  const { db, s3, bucket, kasusId, sesiId } = deps;
+  const { pemeriksaan } = schema;
+  const aktif = sql.join(
+    STATUS_PEMERIKSAAN_AKTIF.map((s) => sql`${s}`),
+    sql`, `,
+  );
+  return db.transaction(async (tx) => {
+    const pilih = await tx.execute(sql`
+      SELECT ${kasus.id} AS id FROM ${kasus}
+      WHERE ${kasus.id} = ${kasusId} AND ${kasus.sesiId} = ${sesiId}
+        AND ${kasus.contoh} = false AND ${kasus.kedaluwarsaPada} > now()
+      FOR UPDATE`);
+    if (!pilih.rows.length) return "tidak_ada";
+    const jalan = await tx.execute(sql`
+      SELECT 1 AS ada FROM ${pemeriksaan}
+      WHERE ${pemeriksaan.kasusId} = ${kasusId}
+        AND (${pemeriksaan.status}::text IN (${aktif}) OR ${pemeriksaan.statusArgumen} = 'berjalan')
+        AND ${pemeriksaan.diperbaruiPada} > now() - make_interval(mins => ${MENIT_MACET})
+      LIMIT 1`);
+    if (jalan.rows.length) return "berjalan";
+    const objek = await tx.execute(sql`
+      SELECT ${bukti.kunciObjek} AS a, ${bukti.kunciSementara} AS b FROM ${bukti}
+      WHERE ${bukti.kasusId} = ${kasusId}`);
+    const kunci = objek.rows.flatMap((o) => [o.a, o.b]).filter((k): k is string => typeof k === "string" && k.length > 0);
+    await hapusKunci(s3, bucket, kunci);
+    await tx.execute(sql`DELETE FROM ${kasus} WHERE ${kasus.id} = ${kasusId} AND ${kasus.contoh} = false`);
+    return "dihapus";
+  });
 }
 
 /** Hitungan baris dan objek yang AKAN dihapus cron, tanpa menghapus apa pun. */

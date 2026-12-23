@@ -1,9 +1,12 @@
 import { waktuResetKuota } from "@/lib/agen/konfigurasi";
 import { formatWaktu } from "@/lib/waktu";
 
-/** Teks persetujuan yang wajib dicentang sebelum pemeriksaan AI. Jangan diubah tanpa izin pemilik proyek. */
+/**
+ * Teks persetujuan yang wajib dicentang sebelum pemeriksaan AI. Jangan diubah tanpa izin pemilik proyek.
+ * Tahap 7A (izin pemilik): kalimat terakhir "Gunakan data simulasi saja." diganti; kalimat pertama tetap.
+ */
 export const TEKS_PERSETUJUAN_AI =
-  "Foto dan isi kasus dikirim ke layanan AI Google dan dapat dipakai untuk mengembangkan produk mereka. Gunakan data simulasi saja.";
+  "Foto dan isi kasus dikirim ke layanan AI Google dan dapat dipakai untuk mengembangkan produk mereka. Jangan sertakan data pribadi pembeli.";
 
 /** Penjelasan batas harian pemeriksaan AI untuk pengunjung, dengan angka dari konfigurasi. */
 export function teksBatasAi(batas: { perSesi: number; global: number }): string {

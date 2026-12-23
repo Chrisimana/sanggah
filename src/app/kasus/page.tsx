@@ -157,20 +157,26 @@ function KerangkaDaftar() {
   );
 }
 
-export default function HalamanKasus() {
+export default async function HalamanKasus({ searchParams }: PageProps<"/kasus">) {
+  const dihapus = (await searchParams).dihapus === "1";
   return (
     <div className="mx-auto max-w-[90rem] px-[var(--spacing-halaman)] py-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-tinta pb-4">
         <div>
           <h1 className="text-judul">Kasus retur</h1>
           <p className="mt-2 max-w-[var(--container-baca)] text-tinta-lembut">
-            Kasus Anda dan kasus contoh, diurutkan dari batas waktu banding paling dekat. Semua data di sini simulasi.
+            Kasus Anda dan kasus contoh, diurutkan dari batas waktu banding paling dekat. Kasus contoh memakai data simulasi; kasus Anda tidak bisa dibuka lagi setelah 24 jam.
           </p>
         </div>
         <Link href="/kasus/baru" className={buttonVariants({ variant: "outline" })}>
           Buat kasus baru
         </Link>
       </div>
+      {dihapus && (
+        <p role="status" className="mt-4 border-l-4 border-kuat bg-kuat-muda px-3 py-2 font-bold text-kuat">
+          Kasus sudah dihapus beserta foto dan catatannya.
+        </p>
+      )}
       <Suspense fallback={<KerangkaDaftar />}>
         <IsiDaftar />
       </Suspense>

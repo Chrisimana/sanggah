@@ -138,11 +138,45 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
       await dari[i].select(c.dari);
       await isi[i].type(c.isi);
     }
-    await page.$eval('[name="konfirmasiSimulasi"]', (e) => (e as HTMLElement).click());
+    await page.$eval('[name="pernyataanData"]', (e) => (e as HTMLElement).click());
     await Promise.all([page.waitForFunction(() => location.search.includes("kasus="), { timeout: 30_000 }), page.$eval("button[type=submit]", (e) => (e as HTMLElement).click())]);
     const id = new URL(page.url()).searchParams.get("kasus");
     if (!id) throw new Error("Kasus tidak terbuat (tidak ada ?kasus= setelah kirim).");
     return id;
+  }
+
+  /** Klik tombol di dalam dialog penutup berdasarkan teksnya (klik DOM, lihat catatan klik() di atas). */
+  async function klikTombolDialog(page: Page, teks: string) {
+    await page.waitForFunction(
+      (t) => [...document.querySelectorAll("dialog[open] button")].some((b) => b.textContent?.trim() === t && !(b as HTMLButtonElement).disabled),
+      { timeout: 30_000 },
+      teks,
+    );
+    await page.evaluate((t) => {
+      const b = [...document.querySelectorAll("dialog[open] button")].find((x) => x.textContent?.trim() === t);
+      (b as HTMLButtonElement).click();
+    }, teks);
+  }
+
+  /**
+   * Tahap 7A: setiap foto melewati alat penutup. Foto kasus uji sintetis (tanpa data pribadi), jadi:
+   * jenis lain langsung "Lihat hasil"; label resi dibuka seluruhnya dengan satu bukaan selebar foto (seret dari sudut
+   * ke sudut), supaya isi foto yang dibaca model sama dengan putaran sebelum tahap 7A.
+   */
+  async function lewatiPenutup(page: Page, jenis: string) {
+    await page.waitForSelector("dialog[open] [data-lapisan-tutup]", { timeout: 30_000 });
+    if (jenis === "label_resi") {
+      const kotak = await (await page.$("dialog[open] [data-lapisan-tutup]"))!.boundingBox();
+      if (!kotak) throw new Error("Lapisan penutup tidak terlihat.");
+      await page.mouse.move(kotak.x + 1, kotak.y + 1);
+      await page.mouse.down();
+      await page.mouse.move(kotak.x + kotak.width / 2, kotak.y + kotak.height / 2, { steps: 4 });
+      await page.mouse.move(kotak.x + kotak.width - 1, kotak.y + kotak.height - 1, { steps: 4 });
+      await page.mouse.up();
+    }
+    await klikTombolDialog(page, "Lihat hasil");
+    await page.waitForSelector("dialog[open] [data-pratinjau-tutup]", { timeout: 30_000 });
+    await klikTombolDialog(page, "Unggah foto ini");
   }
 
   async function unggahFoto(page: Page, m: MasukanKasus) {
@@ -151,6 +185,7 @@ export async function buatPelaksanaBrowser(o: OpsiBrowser): Promise<Pelaksana & 
       await page.select('select[aria-describedby$="-jenis-bantuan"]', f.jenis);
       const input = await page.waitForSelector('input[type=file]:not([disabled])');
       await input!.uploadFile(f.path);
+      await lewatiPenutup(page, f.jenis);
       await page.waitForFunction((n) => document.body.innerText.includes(`Foto B${n} tersimpan.`), { timeout: 60_000 }, i + 1);
       await page.waitForFunction(() => !document.body.innerText.includes("Mengunggah…"), { timeout: 30_000 });
     }

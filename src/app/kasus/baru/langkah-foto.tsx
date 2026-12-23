@@ -6,6 +6,7 @@ import { Penanda } from "@/components/situs/penanda";
 import { buttonVariants } from "@/components/ui/button";
 import { PengunggahFoto } from "@/components/unggah/pengunggah-foto";
 import { sudahTermuat } from "@/lib/nama-bukti";
+import { isianKasusDisamarkan, kalimatDisamarkan } from "@/lib/samarkan";
 import { LABEL_JENIS_FOTO, type Kasus } from "@/lib/types";
 import { SyaratKategori } from "./formulir-kasus";
 
@@ -15,12 +16,18 @@ import { SyaratKategori } from "./formulir-kasus";
  */
 export function LangkahFoto({ kasus }: { kasus: Kasus }) {
   const bisaUbah = !kasus.fotoTerkunci;
+  const disamarkan = isianKasusDisamarkan(kasus);
   return (
     <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="lembar space-y-5 p-[var(--spacing-panel)]">
         <p role="status" className="border-l-4 border-kuat bg-kuat-muda px-3 py-2 font-bold text-kuat">
           Kasus tersimpan: {kasus.judul}. Status: Menunggu pemeriksaan.
         </p>
+        {disamarkan.length > 0 && (
+          <p className="border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil" data-pemberitahuan-samaran>
+            {kalimatDisamarkan(disamarkan)}
+          </p>
+        )}
 
         <section aria-labelledby="judul-foto-tersimpan">
           <h3 id="judul-foto-tersimpan" className="text-sedang">

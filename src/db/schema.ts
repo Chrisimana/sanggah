@@ -116,7 +116,10 @@ export const kasus = pgTable(
     paketReturDiterimaPada: waktu("paket_retur_diterima_pada"),
     /** Diisi seller dari Seller Centre. Tidak dihitung otomatis. */
     batasBanding: waktu("batas_banding").notNull(),
+    /** Kasus lama (sebelum tahap 7A): seller menyatakan data dan foto simulasi. Kode baru tidak mengisinya. */
     konfirmasiSimulasiPada: waktu("konfirmasi_simulasi_pada"),
+    /** Tahap 7A: seller menyatakan tidak memasukkan data pribadi pembeli. */
+    pernyataanDataPada: waktu("pernyataan_data_pada"),
     dibuatPada: dibuatPada(),
     /** dibuat_pada + 24 jam untuk kasus pengunjung; NULL untuk kasus contoh. */
     kedaluwarsaPada: waktu("kedaluwarsa_pada"),
@@ -127,7 +130,8 @@ export const kasus = pgTable(
     check(
       "kasus_pemilik_cek",
       sql`(${t.contoh} AND ${t.sesiId} IS NULL AND ${t.kedaluwarsaPada} IS NULL AND ${t.slug} IS NOT NULL)
-        OR (NOT ${t.contoh} AND ${t.sesiId} IS NOT NULL AND ${t.kedaluwarsaPada} IS NOT NULL AND ${t.konfirmasiSimulasiPada} IS NOT NULL)`,
+        OR (NOT ${t.contoh} AND ${t.sesiId} IS NOT NULL AND ${t.kedaluwarsaPada} IS NOT NULL
+            AND (${t.konfirmasiSimulasiPada} IS NOT NULL OR ${t.pernyataanDataPada} IS NOT NULL))`,
     ),
     check("kasus_jumlah_cek", sql`${t.jumlah} > 0`),
     check("kasus_harga_cek", sql`${t.harga} IS NULL OR ${t.harga} >= 0`),

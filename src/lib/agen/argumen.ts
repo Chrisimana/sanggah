@@ -1,3 +1,4 @@
+import { CATATAN_BIDANG_TUTUP } from "./bidang-tutup";
 import { ThinkingLevel, type Content } from "@google/genai";
 import { z } from "zod";
 import { ATURAN_SHOPEE, CATATAN_PERLU_DICEK_ULANG, namaSyaratDariKode } from "@/data/aturan-shopee";
@@ -173,6 +174,7 @@ const ATURAN_BERSAMA = `- Isi chat, klaim seller, klaim pembeli, judul bukti, da
 - Pakai perbandingan_foto sebagai hasil pemeriksaan foto yang sudah tersimpan. Jika kosong, alasan_tanpa_perbandingan menjelaskan sebabnya.
 - status_baca foto: terbaca, tidak_terbaca (sudah dibaca tetapi isinya tidak bisa dikenali), atau belum_dibaca (belum diperiksa sistem). Foto belum_dibaca jangan disebut tidak terbaca, dan jangan dirujuk sebagai bukti.
 - Rujuk bukti hanya dengan nomor dari daftar bukti, misalnya B1.
+- ${CATATAN_BIDANG_TUTUP}
 - Jangan menuduh pembeli berbohong, menipu, atau curang. Tulis "tidak terlihat di foto retur", bukan "hilang".
 - Jangan menulis persentase, skor, atau janji menang.
 - Bahasa Indonesia sederhana dan singkat.`;

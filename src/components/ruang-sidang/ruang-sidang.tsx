@@ -1,5 +1,7 @@
 "use client";
 
+import { labelKasus } from "@/lib/label-kasus";
+import { isianKasusDisamarkan, kalimatDisamarkan } from "@/lib/samarkan";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
@@ -7,6 +9,7 @@ import { LabelStatusKasus } from "@/components/situs/status";
 import type { Bukti, IdBukti, Kasus } from "@/lib/types";
 import { formatWaktu, sisaWaktu, WAKTU_SIMULASI } from "@/lib/waktu";
 import { KonteksSorot, type NilaiSorot, type Rujukan } from "./konteks-sorot";
+import { HapusKasus } from "./hapus-kasus";
 import { PanelBukti } from "./panel-bukti";
 import { PanelKeputusan } from "./panel-keputusan";
 import { PanelPemeriksaan, idArgumen } from "./panel-pemeriksaan";
@@ -106,6 +109,8 @@ export function RuangSidang({
   // Kasus contoh memakai jam simulasi tetap; kasus pengunjung memakai jam server.
   const sisa = sisaWaktu(kasus.batasBanding, kasus.contoh ? WAKTU_SIMULASI : waktuSekarang);
   const kedaluwarsa = kasus.kedaluwarsaPada ? sisaWaktu(kasus.kedaluwarsaPada, waktuSekarang) : null;
+  // Server menyamarkan nomor telepon dan email sebelum menyimpan; beri tahu seller isian mana yang diubah.
+  const disamarkan = isianKasusDisamarkan(kasus);
 
   return (
     <KonteksSorot.Provider value={nilai}>
@@ -118,7 +123,7 @@ export function RuangSidang({
             <p className="flex items-center gap-2 text-kecil text-tinta-lembut">
               Ruang sidang
               <span className="border border-tinta-lembut px-1.5 font-bold">
-                {kasus.contoh ? "Kasus contoh simulasi" : "Kasus Anda, data simulasi"}
+                {labelKasus(kasus.contoh)}
               </span>
             </p>
             <h1 className="text-besar sm:text-[2rem]">{kasus.judul}</h1>
@@ -158,6 +163,12 @@ export function RuangSidang({
           </dl>
         </header>
 
+        {disamarkan.length > 0 && (
+          <p className="mt-3 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil" data-pemberitahuan-samaran>
+            {kalimatDisamarkan(disamarkan)}
+          </p>
+        )}
+
         <RingkasanHasil kasus={kasus} />
 
         <p className="sr-only" role="status" aria-live="polite">{umumkan}</p>
@@ -186,6 +197,17 @@ export function RuangSidang({
             <PanelKeputusan kasus={kasus} />
           </Panel>
         </div>
+        {milikSaya && !kasus.contoh && (
+          <HapusKasus
+            kasusId={kasus.uuid}
+            berjalan={
+              (!!kasus.pemeriksaanBaru && kasus.pemeriksaanBaru.status !== "Gagal") ||
+              kasus.pemeriksaan?.status === "Berjalan" ||
+              kasus.pemeriksaan?.status === "Menunggu" ||
+              kasus.pemeriksaan?.statusArgumen === "berjalan"
+            }
+          />
+        )}
       </div>
     </KonteksSorot.Provider>
   );

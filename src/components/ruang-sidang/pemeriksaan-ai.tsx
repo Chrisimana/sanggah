@@ -79,6 +79,11 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
         />
         <span>{TEKS_PERSETUJUAN_AI}</span>
       </label>
+      <p className="mt-1 pl-6 text-kecil">
+        <Link href="/privasi" className="underline underline-offset-2">
+          Apa yang dikirim ke Google
+        </Link>
+      </p>
       {!kasus.fotoTerkunci && jumlahFoto > 0 && (
         <p className="mt-2 max-w-[var(--container-baca)] border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
           {TEKS_FOTO_TERKUNCI}
@@ -245,7 +250,7 @@ export function KeteranganAi({ p }: { p: Pemeriksaan }) {
   return (
     <p className="border-l-4 border-penanda bg-penanda-muda px-3 py-2 text-kecil">
       <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari
-      data simulasi Anda. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
+      data kasus Anda. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
     </p>
   );
 }

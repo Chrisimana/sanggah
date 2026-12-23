@@ -1,5 +1,6 @@
 "use client";
 
+import { labelKasus } from "@/lib/label-kasus";
 import Link from "next/link";
 import { useState } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -57,7 +58,7 @@ function BagianKasus({ r, saring, tingkat = 3 }: { r: RiwayatKasus; saring: Sari
         <LabelStatusKasus status={r.status} />
       </div>
       <p className="angka text-kecil text-tinta-lembut">
-        {r.nomorPesanan}. {r.contoh ? "Kasus contoh simulasi." : "Kasus Anda, data simulasi."}
+        {r.nomorPesanan}. {labelKasus(r.contoh)}.
       </p>
       {daftar.length === 0 ? (
         <p className="mt-3 text-kecil text-tinta-lembut">
