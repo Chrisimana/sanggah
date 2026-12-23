@@ -10,7 +10,7 @@
  *       Putaran asli lewat browser terhadap server yang sudah berjalan. MEMAKAI KUOTA GOOGLE: hanya seizin pemilik.
  *       Berhenti bila sha256 berkas kasus berbeda dari yang disebut. Bisa dilanjutkan: kasus yang sudah selesai dilewati.
  *
- * Opsi umum: --berkas <kasus-uji.json>, --foto <maks hydrogen> (bawaan 17), --agen <maks flash-lite> (bawaan 90).
+ * Opsi umum: --berkas <kasus-uji.json> (bawaan uji-ai/kasus-uji-final/kasus-uji.json), --foto <maks hydrogen> (bawaan 17), --agen <maks flash-lite> (bawaan 90).
  * Anggaran hanya bisa diturunkan dari bawaan, tidak dinaikkan.
  */
 import { config } from "dotenv";
@@ -18,7 +18,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { laporanMarkdown, ringkas } from "./laporan";
-import { muatKasusUji } from "./muat";
+import { BERKAS_BAWAAN, muatKasusUji } from "./muat";
 import { buatPelaksanaTiruan } from "./pelaksana-tiruan";
 import { ANGGARAN_BAWAAN, jalankanPutaran, type Pelaksana } from "./putaran";
 
@@ -30,7 +30,7 @@ const { values: a } = parseArgs({
     tiruan: { type: "boolean" },
     asli: { type: "boolean" },
     sha256: { type: "string" },
-    berkas: { type: "string", default: "uji-ai/sanggah-kasus-uji/kasus-uji.json" },
+    berkas: { type: "string", default: BERKAS_BAWAAN },
     keluar: { type: "string" },
     url: { type: "string", default: "http://localhost:3000" },
     edge: { type: "string", default: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" },
@@ -44,6 +44,7 @@ const cek = muatKasusUji(a.berkas!);
 console.log(`Berkas: ${cek.berkas}`);
 console.log(`sha256: ${cek.sha256 ?? "-"}`);
 console.log(`Kasus siap: ${cek.kasus.length}`);
+for (const r of cek.rincian) console.log(`- ${r}`);
 for (const p of cek.peringatan) console.log(`Peringatan: ${p}`);
 for (const g of cek.galat) console.log(`Galat: ${g}`);
 if (a.cek || (!a.tiruan && !a.asli)) process.exit(cek.galat.length ? 1 : 0);
@@ -70,12 +71,15 @@ if (a.asli) {
     process.exit(1);
   }
   const { buatPelaksanaBrowser } = await import("./pelaksana-browser");
+  const { konfigurasiDariEnv } = await import("../../src/lib/agen/konfigurasi");
+  const cfg = konfigurasiDariEnv(process.env);
   const p = await buatPelaksanaBrowser({
     baseUrl: a.url!,
     edge: a.edge!,
     databaseUrl: process.env.DATABASE_URL!,
-    modelFoto: process.env.GEMINI_MODEL_FOTO!,
-    modelAgen: process.env.GEMINI_MODEL!,
+    // Nama model diambil dengan fungsi yang sama dengan aplikasi (GEMINI_MODEL_AGEN, GEMINI_MODEL_FOTO, atau bawaan).
+    modelFoto: cfg.modelFoto,
+    modelAgen: cfg.modelAgen,
     tampil: a.tampil,
     catat: console.log,
   });
