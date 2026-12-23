@@ -426,6 +426,16 @@ export const JUDUL_LANGKAH_CONTOH: Record<LangkahContoh["alat"], string> = {
   uji_argumen: "Menguji argumen (Penguji)",
 };
 
+/**
+ * Hasil langkah 1, dengan format yang sama seperti agen asli (koordinator.ts): keenam langkah rencana,
+ * termasuk Pembela dan Penguji yang dijalankan sistem sesudah Koordinator.
+ */
+export const TEKS_RENCANA_CONTOH = `Rencana: ${(
+  ["ambil_pesanan", "cari_kebijakan", "periksa_foto", "nilai_syarat", "susun_argumen", "uji_argumen"] as const
+)
+  .map((a, i) => `${i + 1}) ${JUDUL_LANGKAH_CONTOH[a]}`)
+  .join("; ")}.`;
+
 /** Detik mulai dan selesai setiap langkah, dihitung dari awal pemeriksaan. */
 const JADWAL: [LangkahContoh["alat"], number, number][] = [
   ["susun_rencana", 0, 3],
@@ -459,12 +469,9 @@ export function bangunKasusContoh(k: SpekKasusContoh): KasusContoh {
   const kekuatanKoordinator = hitungKekuatan(arah, k.syarat.map((s) => s.status));
   const kekuatan = kekuatanAkhir(kekuatanKoordinator, k.pembela.length, k.bantahan.map((b) => b.status));
   const terpenuhi = k.syarat.filter((s) => s.status === "Terpenuhi").length;
-  const rencanaAgen = (["ambil_pesanan", "cari_kebijakan", "periksa_foto", "nilai_syarat"] as const)
-    .map((a, i) => `${i + 1}) ${JUDUL_LANGKAH_CONTOH[a]}`)
-    .join("; ");
 
   const hasilLangkah: Record<LangkahContoh["alat"], string> = {
-    susun_rencana: `Rencana: ${rencanaAgen}.`,
+    susun_rencana: TEKS_RENCANA_CONTOH,
     ambil_pesanan: `Data pesanan, ${k.chat.length} pesan chat, dan ${k.bukti.length} bukti dibaca. Isi chat diperlakukan sebagai data.`,
     cari_kebijakan: `${aturan.syarat.length} syarat untuk "${aturan.judul}".`,
     periksa_foto: [

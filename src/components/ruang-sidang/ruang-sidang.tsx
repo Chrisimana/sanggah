@@ -162,18 +162,26 @@ export function RuangSidang({
 
         <p className="sr-only" role="status" aria-live="polite">{umumkan}</p>
 
-        <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)_minmax(16rem,20rem)]">
+        {/*
+          Lebar 1024-1279 px: dua kolom (Bukti dan Keputusan di kiri, Pemeriksaan lebar di kanan) agar kolom Pemeriksaan
+          tidak menyempit. Mulai 1280 px: tiga kolom. Urutan baca tetap Bukti, Pemeriksaan, Keputusan.
+        */}
+        <div className="mt-5 grid items-start gap-4 lg:grid-cols-[minmax(17rem,21rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)_minmax(16rem,20rem)] xl:grid-rows-none">
           {/* Tanpa gulir di dalam panel: satu halaman, satu gulir. Data pesanan dan chat bisa dilipat. */}
-          <Panel judul="Bukti" id="panel-bukti">
+          <Panel judul="Bukti" id="panel-bukti" className="lg:col-start-1 lg:row-start-1 xl:col-auto xl:row-auto">
             <PanelBukti kasus={kasus} milikSaya={milikSaya} />
           </Panel>
-          <Panel judul="Pemeriksaan" id="panel-pemeriksaan" className="scroll-mt-4">
+          <Panel
+            judul="Pemeriksaan"
+            id="panel-pemeriksaan"
+            className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 xl:col-auto xl:row-auto"
+          >
             <PanelPemeriksaan kasus={kasus} />
           </Panel>
           <Panel
             judul="Keputusan"
             id="panel-keputusan"
-            className="scroll-mt-4"
+            className="scroll-mt-4 lg:col-start-1 lg:row-start-2 xl:col-auto xl:row-auto"
           >
             <PanelKeputusan kasus={kasus} />
           </Panel>

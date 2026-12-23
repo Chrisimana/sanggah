@@ -36,11 +36,11 @@ function CuplikanKasus() {
           <div className="mt-1.5 border-[6px] border-kertas ring-1 ring-garis">
             <Ilustrasi jenis={b1.ilustrasi} label={b1.keterangan} className="aspect-[4/3]" />
           </div>
-          <p className="flex flex-wrap gap-1.5 pt-2">
+          <p className="flex flex-wrap items-center gap-1.5 pt-2">
+            <span className="text-kecil text-tinta-lembut">Bukti lain ({k.bukti.length - 1}):</span>
             {k.bukti.slice(1).map((b) => (
               <Penanda key={b.id} id={b.id} ukuran="kecil" />
             ))}
-            <span className="text-kecil text-tinta-lembut">dan {k.bukti.length - 1} bukti lain</span>
           </p>
         </div>
         <div className="space-y-4">
@@ -117,18 +117,19 @@ function CuplikanKasus() {
   );
 }
 
+// Hanya hal yang bisa dicek: aturan bukti Shopee (seller.shopee.co.id/edu/article/24725) dan cara kerja Sanggah.
 const MASALAH = [
   {
-    judul: "Syarat bukti berbeda per kategori retur",
-    isi: "Barang tidak lengkap, barang sudah dipakai, dan jumlah yang salah masing-masing meminta foto yang berbeda.",
+    judul: "Syarat bukti bergantung pada kategori retur",
+    isi: "Menurut panduan Shopee, barang retur yang tidak lengkap, berbeda, atau sudah dipakai meminta foto kemasan saat diterima, jumlah barang, dan resi paket retur. Jumlah atau dana yang salah meminta foto atau video ketidaksesuaian beserta penjelasannya.",
   },
   {
-    judul: "Foto packing dikira cukup",
-    isi: "Foto packing membantu sebagai pendukung, tetapi bukan syarat resmi pada daftar bukti Shopee.",
+    judul: "Foto packing tidak ada di daftar syarat",
+    isi: "Foto packing saat mengirim tidak tercantum di daftar bukti Shopee. Sanggah memakainya sebagai pembanding bersama foto paket retur, bukan pengganti syarat.",
   },
   {
-    judul: "Celah baru terlihat setelah banding diajukan",
-    isi: "Jarang ada yang membaca alasan banding dari sisi yang meragukannya sebelum dikirim.",
+    judul: "Setiap alasan banding diuji dulu",
+    isi: "Sanggah menyusun alasan banding dari foto Anda, lalu menandai setiap alasan bertahan, lemah, atau gugur beserta nomor bukti yang dipakai.",
   },
 ];
 
@@ -142,8 +143,8 @@ const LANGKAH = [
     isi: "Kategori retur dicocokkan, lalu setiap syarat ditandai Terpenuhi, Kurang, atau Tidak jelas.",
   },
   {
-    judul: "Pembela dan Penguji beradu",
-    isi: "Pembela menyusun alasan banding, Penguji membantahnya. Setiap klaim menunjuk nomor bukti.",
+    judul: "Alasan banding disusun lalu diuji",
+    isi: "Satu agen menyusun alasan banding, agen lain mencari kelemahannya. Setiap alasan menunjuk nomor bukti.",
   },
   {
     judul: "Anda memutuskan",
@@ -198,7 +199,7 @@ export default function Beranda() {
       <section aria-labelledby="judul-masalah" className="border-y border-garis bg-kertas">
         <div className="mx-auto grid max-w-[90rem] gap-6 px-[var(--spacing-halaman)] py-12 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <h2 id="judul-masalah" className="text-besar md:text-[2rem]">
-            Banding retur sering gagal di bukti
+            Yang dicek sebelum banding
           </h2>
           <dl className="divide-y divide-garis border-y border-garis">
             {MASALAH.map((m) => (

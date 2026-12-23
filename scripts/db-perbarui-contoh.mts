@@ -9,7 +9,7 @@
  * kosong; tanpa DELETE, DROP, atau TRUNCATE. Keputusan dan log yang ada tidak disentuh.
  */
 import { config } from "dotenv";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { Pool } from "@neondatabase/serverless";
 import { kasusContoh } from "../src/data/kasus-contoh";
 import { sqlSemuaContoh } from "../src/db/kasus-contoh-sql";
@@ -26,6 +26,11 @@ const KEPALA = `-- Tahap 6A: hasil pemeriksaan simulasi kasus contoh dengan alur
 const isi = KEPALA + sqlSemuaContoh(kasusContoh, "sekarang");
 
 if (!process.argv.includes("--jalankan")) {
+  // Berkas 6A sudah dijalankan (23 Des 2026) dan menjadi catatan SQL yang dijalankan; jangan ditimpa.
+  if (existsSync(BERKAS)) {
+    console.log(`${BERKAS} sudah ada dan sudah dijalankan. Tidak ditimpa.`);
+    process.exit(0);
+  }
   mkdirSync("scripts/sql", { recursive: true });
   writeFileSync(BERKAS, isi);
   console.log(`SQL ditulis ke ${BERKAS} (${isi.split("\n").length} baris). Database tidak disentuh.`);

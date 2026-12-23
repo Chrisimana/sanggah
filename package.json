@@ -16,6 +16,7 @@
     "db:seed": "tsx scripts/db-seed.mts",
     "storage:cors": "tsx scripts/storage-cors.mts",
     "db:bersihkan": "tsx scripts/db-bersihkan.mts",
+    "uji:kasus": "tsx scripts/uji-kasus/jalankan.mts",
     "test": "tsx --test tests/*.test.mts"
   },
   "dependencies": {
@@ -46,6 +47,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "puppeteer-core": "26.3.0",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.16",
     "typescript": "^5"

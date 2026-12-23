@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useState, useTransition } from "react";
 import { TriangleAlert } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, kelasKontrol } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { PengunggahFoto } from "@/components/unggah/pengunggah-foto";
 import {
   ATURAN_SHOPEE,
   CATATAN_FOTO_PACKING,
@@ -68,6 +68,7 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
   const [chat, setChat] = useState<Pesan[]>([{ kunci: 0, dari: "pembeli", isi: "" }]);
   const [hasil, setHasil] = useState<HasilBuatKasus | null>(null);
   const [sedang, mulai] = useTransition();
+  const router = useRouter();
   const g = hasil && !hasil.ok ? (hasil.galatIsian ?? {}) : {};
   const attr = (nama: string) => ({
     id: `${id}-${nama}`,
@@ -76,26 +77,17 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
     "aria-describedby": g[nama] ? `${id}-${nama}-galat` : undefined,
   });
 
+  // Setelah kasus tersimpan, langkah foto dirender server di /kasus/baru?kasus=<id>: daftar foto, hapus, ganti jenis,
+  // dan sisa slot memakai data dan route yang sama dengan Ruang sidang.
+  useEffect(() => {
+    if (hasil?.ok) router.replace(`/kasus/baru?kasus=${hasil.data.id}`);
+  }, [hasil, router]);
+
   if (hasil?.ok) {
-    const kasusId = hasil.data.id;
     return (
-      <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem]">
-        <div className="lembar space-y-5 p-[var(--spacing-panel)]">
-          <p role="status" className="border-l-4 border-kuat bg-kuat-muda px-3 py-2 font-bold text-kuat">
-            Kasus tersimpan. Status: Menunggu pemeriksaan.
-          </p>
-          <PengunggahFoto kasusId={kasusId} slotTersisa={6} />
-          <div className="flex flex-wrap gap-3 border-t border-garis pt-4">
-            <Link href={`/kasus/${kasusId}`} className={buttonVariants({ size: "lg" })}>
-              Buka ruang sidang
-            </Link>
-            <Link href="/kasus" className={buttonVariants({ variant: "outline", size: "lg" })}>
-              Lihat semua kasus
-            </Link>
-          </div>
-        </div>
-        <SyaratKategori kategori={kategori} />
-      </div>
+      <p role="status" className="lembar mt-6 border-l-4 border-kuat p-[var(--spacing-panel)] font-bold text-kuat">
+        Kasus tersimpan. Membuka langkah foto…
+      </p>
     );
   }
 
@@ -337,7 +329,7 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
   );
 }
 
-function SyaratKategori({
+export function SyaratKategori({
   kategori,
   judulId = "syarat-kategori",
 }: {

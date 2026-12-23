@@ -28,6 +28,7 @@ import { argumenKeputusan, keadaanKeputusan, keKeputusan, syaratPemeriksaanTerli
 import { hitungStatusKasus } from "@/lib/keputusan";
 import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
+import { susunCatatanRiwayat } from "@/lib/riwayat";
 
 /**
  * Semua pembacaan kasus melewati syarat visibilitas di bawah:
@@ -356,9 +357,17 @@ export async function riwayatPerKasus(sesiId: string | null, hanyaKasus?: string
   if (ids.length === 0) return [];
 
   const syaratLog = sesiId ? or(isNull(log.sesiId), eq(log.sesiId, sesiId))! : isNull(log.sesiId);
-  const [barisLog, langkah, ubahan] = await Promise.all([
+  const [barisLog, langkah, simulasi, ubahan] = await Promise.all([
     db
-      .select({ id: log.id, kasusId: log.kasusId, sesiId: log.sesiId, waktu: log.dibuatPada, pelaku: log.pelaku, aksi: log.aksi })
+      .select({
+        id: log.id,
+        kasusId: log.kasusId,
+        sesiId: log.sesiId,
+        pemeriksaanId: log.pemeriksaanId,
+        waktu: log.dibuatPada,
+        pelaku: log.pelaku,
+        aksi: log.aksi,
+      })
       .from(log)
       .where(and(inArray(log.kasusId, ids), syaratLog))
       .orderBy(desc(log.dibuatPada), desc(log.id))
@@ -367,6 +376,8 @@ export async function riwayatPerKasus(sesiId: string | null, hanyaKasus?: string
       .select({
         id: schema.langkahAgen.id,
         kasusId: pemeriksaan.kasusId,
+        pemeriksaanId: schema.langkahAgen.pemeriksaanId,
+        alat: schema.langkahAgen.alat,
         sumber: pemeriksaan.sumber,
         urutan: schema.langkahAgen.urutan,
         judul: schema.langkahAgen.judul,
@@ -378,6 +389,11 @@ export async function riwayatPerKasus(sesiId: string | null, hanyaKasus?: string
       .from(schema.langkahAgen)
       .innerJoin(pemeriksaan, eq(pemeriksaan.id, schema.langkahAgen.pemeriksaanId))
       .where(and(inArray(pemeriksaan.kasusId, ids), syaratPemeriksaanTerlihat(sesiId))),
+    db
+      .select({ id: pemeriksaan.id, kasusId: pemeriksaan.kasusId })
+      .from(pemeriksaan)
+      .where(and(inArray(pemeriksaan.kasusId, ids), eq(pemeriksaan.sumber, "simulasi"), isNull(pemeriksaan.sesiId)))
+      .orderBy(desc(pemeriksaan.dibuatPada), desc(pemeriksaan.id)),
     sesiId
       ? db
           .select({
@@ -402,37 +418,22 @@ export async function riwayatPerKasus(sesiId: string | null, hanyaKasus?: string
       : Promise.resolve([]),
   ]);
 
-  const LABEL_LANGKAH: Record<string, string> = {
-    selesai: "selesai",
-    gagal: "gagal",
-    berjalan: "sedang berjalan",
-    menunggu_seller: "menunggu seller",
-    menunggu: "belum dijalankan",
-  };
+  // Kasus contoh: hanya pemeriksaan simulasi terbaru yang ditampilkan; hasil simulasi lama isinya berbeda.
+  // Barisnya tetap ada di database.
+  const simulasiLama = new Set<string>();
+  const terbaru = new Set<string>();
+  for (const p of simulasi) {
+    if (terbaru.has(p.kasusId)) simulasiLama.add(p.id);
+    else terbaru.add(p.kasusId);
+  }
 
   return Promise.all(
     daftar.map(async (k) => {
-      const catatan: CatatanRiwayat[] = [];
-      for (const b of barisLog.filter((x) => x.kasusId === k.id)) {
-        catatan.push({
-          id: `log-${b.id}`,
-          waktu: b.waktu.toISOString(),
-          pelaku: b.pelaku === "agen" ? "AI" : b.pelaku === "seller" ? "Seller" : "Sistem",
-          simulasi: b.sesiId === null,
-          aksi: b.aksi,
-        });
-      }
-      for (const l of langkah.filter((x) => x.kasusId === k.id)) {
-        const waktu = l.selesai ?? l.mulai;
-        if (!waktu) continue; // langkah rencana yang tidak pernah dijalankan
-        catatan.push({
-          id: `langkah-${l.id}`,
-          waktu: waktu.toISOString(),
-          pelaku: "AI",
-          simulasi: l.sumber === "simulasi",
-          aksi: `Langkah ${l.urutan}, ${l.judul}: ${LABEL_LANGKAH[l.status] ?? l.status}.${l.hasil ? ` ${l.hasil}` : ""}`,
-        });
-      }
+      const catatan: CatatanRiwayat[] = susunCatatanRiwayat(
+        barisLog.filter((x) => x.kasusId === k.id),
+        langkah.filter((x) => x.kasusId === k.id),
+        k.contoh ? simulasiLama : new Set(),
+      );
       for (const u of ubahan.filter((x) => x.kasusId === k.id)) {
         catatan.push({
           id: `ubah-${u.id}`,

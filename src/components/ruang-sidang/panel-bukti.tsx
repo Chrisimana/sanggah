@@ -13,8 +13,11 @@ import { cn } from "@/lib/utils";
 import { formatRupiah, formatTanggal, formatWaktu } from "@/lib/waktu";
 import { useSorot } from "./konteks-sorot";
 
-/** E6: ganti jenis dan hapus foto, hanya sebelum pemeriksaan AI pertama. Server memeriksa ulang kepemilikan dan kunci. */
-function UbahBukti({ b }: { b: Bukti }) {
+/**
+ * E6: ganti jenis dan hapus foto, hanya sebelum pemeriksaan AI pertama. Server memeriksa ulang kepemilikan dan kunci.
+ * Dipakai di Ruang sidang dan di langkah foto /kasus/baru (route /api/bukti/[id] yang sama).
+ */
+export function UbahBukti({ b }: { b: Bukti }) {
   const router = useRouter();
   const id = useId();
   const [tanyaHapus, setTanyaHapus] = useState(false);
@@ -69,7 +72,7 @@ function UbahBukti({ b }: { b: Bukti }) {
         <Button
           type="button"
           size="sm"
-          variant="ghost"
+          variant="tolak"
           disabled={sedang}
           onClick={() => setTanyaHapus(true)}
           aria-label={`Hapus foto ${b.id}`}

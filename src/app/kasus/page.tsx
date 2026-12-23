@@ -46,12 +46,12 @@ function TabelKasus({ daftar, sekarang, judul }: { daftar: RingkasanKasus[]; sek
       <caption className="sr-only">{judul}</caption>
       <thead className="hidden text-kecil text-tinta-lembut md:table-header-group">
         <tr className="border-b border-garis">
-          <th scope="col" className="py-2 pr-4 font-bold">Kasus</th>
+          <th scope="col" className="py-2 pr-4 pl-4 font-bold">Kasus</th>
           <th scope="col" className="py-2 pr-4 font-bold">Kategori retur</th>
           <th scope="col" className="py-2 pr-4 font-bold">Kekuatan</th>
           <th scope="col" className="py-2 pr-4 font-bold">Status</th>
           <th scope="col" className="py-2 pr-4 font-bold">Sisa waktu banding</th>
-          <th scope="col" className="py-2 font-bold"><span className="sr-only">Aksi</span></th>
+          <th scope="col" className="py-2 pr-4 font-bold"><span className="sr-only">Aksi</span></th>
         </tr>
       </thead>
       <tbody>
@@ -63,7 +63,7 @@ function TabelKasus({ daftar, sekarang, judul }: { daftar: RingkasanKasus[]; sek
               key={k.id}
               className="lembar mb-3 grid grid-cols-2 gap-x-4 gap-y-3 p-4 md:mb-0 md:table-row md:rounded-none md:border-x-0 md:border-t-0 md:p-0"
             >
-              <th scope="row" className="col-span-2 text-left font-normal md:py-4 md:pr-4 md:align-top">
+              <th scope="row" className="col-span-2 text-left font-normal md:py-4 md:pr-4 md:pl-4 md:align-top">
                 <span className="flex items-start gap-3">
                   <Gambar k={k} />
                   <span>
@@ -98,13 +98,14 @@ function TabelKasus({ daftar, sekarang, judul }: { daftar: RingkasanKasus[]; sek
                 <span className={cn("angka font-bold", sisa.mendesak && "text-lemah")}>{sisa.teks}</span>
                 {sisa.mendesak && !sisa.lewat && <span className="block text-kecil text-lemah">Mendesak</span>}
               </td>
-              <td className="self-end md:py-4 md:text-right md:align-top">
+              <td className="self-end md:py-4 md:pr-4 md:text-right md:align-top">
+                {/* Kasus contoh tidak menjalankan AI, jadi tombolnya hanya membuka kasus. */}
                 <Link
                   href={`/kasus/${k.id}`}
-                  className={buttonVariants({ size: "sm" })}
-                  aria-label={`Periksa bukti: ${k.judul}`}
+                  className={cn(buttonVariants({ size: "sm" }), "whitespace-nowrap")}
+                  aria-label={`${k.contoh ? "Buka kasus" : "Periksa bukti"}: ${k.judul}`}
                 >
-                  Periksa bukti
+                  {k.contoh ? "Buka kasus" : "Periksa bukti"}
                 </Link>
               </td>
             </tr>
@@ -126,12 +127,9 @@ async function IsiDaftar() {
       <section aria-labelledby="judul-milik" className="mt-8">
         <h2 id="judul-milik" className="text-besar">Kasus Anda</h2>
         {milik.length === 0 ? (
-          <div className="lembar mt-3 flex flex-wrap items-center justify-between gap-3 p-[var(--spacing-panel)]">
-            <p>Anda belum membuat kasus. Kasus yang Anda buat tersimpan selama 24 jam.</p>
-            <Link href="/kasus/baru" className={buttonVariants({ size: "sm" })}>
-              Buat kasus baru
-            </Link>
-          </div>
+          <p className="lembar mt-3 p-[var(--spacing-panel)]">
+            Anda belum membuat kasus. Kasus yang Anda buat tersimpan selama 24 jam.
+          </p>
         ) : (
           <TabelKasus daftar={milik} sekarang={sekarang} judul="Kasus yang Anda buat" />
         )}

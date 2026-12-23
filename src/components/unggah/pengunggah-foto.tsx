@@ -58,6 +58,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
   const [jenis, setJenis] = useState<JenisUnggah | "">("");
   const [daftar, setDaftar] = useState<Item[]>([]);
   const [sibuk, setSibuk] = useState(false);
+  const [tersimpan, setTersimpan] = useState<string | null>(null);
   const masukan = useRef<HTMLInputElement>(null);
 
   const dipakai = daftar.filter((i) => i.tahap !== "gagal" && i.tahap !== "sah").length;
@@ -91,7 +92,9 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
       ubah(item.kunci, { tahap: "memeriksa" });
       const sah = await kirimJson<{ kode: IdBukti }>(`/api/bukti/${slot.buktiId}/konfirmasi`);
       buktiId = null;
-      ubah(item.kunci, { tahap: "sah", kode: sah.kode });
+      // Foto sah tampil di daftar foto dari server (dengan Hapus dan Ganti jenis), jadi keluar dari daftar proses ini.
+      setDaftar((lama) => lama.filter((i) => i.kunci !== item.kunci));
+      setTersimpan(`Foto ${sah.kode} tersimpan.`);
       // Setelah satu foto terunggah, pilihan kembali ke "Pilih jenis foto".
       setJenis("");
       router.refresh();
@@ -141,7 +144,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
   }
 
   return (
-    <section aria-labelledby={`${id}-judul`} className="space-y-3">
+    <section aria-labelledby={`${id}-judul`} className="@container space-y-3">
       <h3 id={`${id}-judul`} className="text-sedang">Tambah foto bukti</h3>
       <p className="text-kecil text-tinta-lembut">
         Foto dikecilkan di browser (maks 1600 px, di bawah 2 MB) dan metadata lokasinya dibuang sebelum
@@ -150,9 +153,12 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
       <p className="border-l-4 border-lemah bg-lemah-muda px-3 py-1.5 text-kecil font-bold text-lemah">
         Jangan unggah data asli pembeli.
       </p>
+      <p role="status" aria-live="polite" className="min-h-5 text-kecil font-bold text-kuat">
+        {tersimpan}
+      </p>
       {sisa > 0 ? (
         <div className="space-y-2">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] sm:items-end">
+          <div className="grid gap-3 @md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)] @md:items-end">
             <div>
               <Label htmlFor={`${id}-jenis`}>Jenis foto</Label>
               <select
@@ -191,7 +197,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
                 id={`${id}-tombol`}
                 type="button"
                 variant="outline"
-                className="h-11 w-full sm:w-auto"
+                className="h-11 w-full @md:w-auto"
                 disabled={sibuk || !jenis}
                 aria-describedby={`${id}-jenis-bantuan`}
                 onClick={() => masukan.current?.click()}
