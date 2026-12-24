@@ -63,7 +63,7 @@ function galatUnik(e: unknown): boolean {
   return c.code === "23505" || c.cause?.code === "23505";
 }
 
-/** Kasus contoh tidak memakai AI. Diperiksa sebelum sesi, supaya pesannya jelas walau pengunjung belum punya sesi. */
+/** Kasus contoh tidak bisa diperiksa AI lagi. Diperiksa sebelum sesi, supaya pesannya jelas walau pengunjung belum punya sesi. */
 export async function tolakJikaKasusContoh(alamat: string) {
   const k = await cariBarisKasus(null, alamat);
   if (k?.contoh) throw new GalatPengguna(PESAN_KASUS_CONTOH_AI, 403);

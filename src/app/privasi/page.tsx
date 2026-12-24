@@ -183,7 +183,7 @@ export default function HalamanPrivasi() {
           <p>
             Buka kasus Anda, lalu pilih <strong>Hapus kasus ini sekarang</strong> di bagian bawah Ruang sidang. Kasus,
             foto, hasil pemeriksaan, dan riwayatnya langsung dihapus dari Sanggah. Selama pemeriksaan AI berjalan, tunggu
-            sampai selesai dulu. Kasus contoh adalah data simulasi dan tidak bisa dihapus.
+            sampai selesai dulu. Kasus contoh disediakan tim Sanggah dengan data pesanan buatan dan tidak bisa dihapus.
           </p>
           <p>
             <Link href="/kasus" className="underline">

@@ -1,116 +1,115 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Ilustrasi } from "@/components/ilustrasi/ilustrasi";
 import { Penanda } from "@/components/situs/penanda";
-import { LabelKekuatan, LabelSyarat } from "@/components/situs/status";
+import { LabelKekuatan } from "@/components/situs/status";
 import { buttonVariants } from "@/components/ui/button";
-import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
-import { kasusContoh } from "@/data/kasus-contoh";
+import { ATURAN_SHOPEE } from "@/data/aturan-shopee";
+import { CUPLIKAN_BERANDA } from "@/data/cuplikan-beranda";
+import { dariDbKekuatan } from "@/db/peta";
 import { batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
+import { pisahIsiBantahan } from "@/lib/isi-bantahan";
+import { LABEL_HASIL_AI_ASLI, TEKS_SUMBER_ASLI } from "@/lib/label-kasus";
 import { LABEL_STATUS_UJI, teksBatasAi } from "@/lib/pesan-ai";
+import type { IdBukti, KategoriRetur } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatWaktu } from "@/lib/waktu";
 
-const kasusDemo = kasusContoh[0];
+const c = CUPLIKAN_BERANDA;
+const HREF_CONTOH = `/kasus/${c.slug}`;
 
-/** Cuplikan Ruang sidang dari kasus simulasi yang sama dengan di aplikasi. */
-function CuplikanKasus() {
-  const k = kasusDemo;
-  const b1 = k.bukti[0];
-  const pembela = k.argumen.find((a) => a.pihak === "Pembela")!;
-  const penguji = k.argumen.find((a) => a.pihak === "Penguji" && a.id === pembela.id)!;
+function FotoCuplikan({ foto, keterangan }: { foto: (typeof c)["fotoSebelum"] | (typeof c)["fotoSesudah"]; keterangan: string }) {
+  const id = `B${foto.nomor}` as IdBukti;
   return (
-    <figure className="lembar">
-      <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-garis px-[var(--spacing-panel)] py-2 text-kecil">
-        <span>
-          <span className="border border-tinta-lembut px-1.5 font-bold text-tinta-lembut">Kasus contoh simulasi</span>{" "}
-          <span className="font-bold">{k.judul}</span>
-        </span>
-        <span className="angka text-tinta-lembut">{k.nomorPesanan}</span>
+    <figure className="min-w-0">
+      {/* Penanda di atas foto, tidak menimpa isinya. */}
+      <figcaption className="flex items-start gap-2">
+        <Penanda id={id} ukuran="sedang" className="shrink-0" />
+        <span className="pt-1 text-kecil leading-snug">{keterangan}</span>
       </figcaption>
-      <div className="grid gap-[var(--spacing-panel)] p-[var(--spacing-panel)] sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-        <div>
-          <p className="flex items-start gap-2">
-            <Penanda id={b1.id} ukuran="besar" className="shrink-0" />
-            <span className="pt-2.5 font-bold leading-snug">{b1.judul}</span>
-          </p>
-          <div className="mt-1.5 border-[6px] border-kertas ring-1 ring-garis">
-            <Ilustrasi jenis={b1.ilustrasi} label={b1.keterangan} className="aspect-[4/3]" />
-          </div>
-          <p className="flex flex-wrap items-center gap-1.5 pt-2">
-            <span className="text-kecil text-tinta-lembut">Bukti lain ({k.bukti.length - 1}):</span>
-            {k.bukti.slice(1).map((b) => (
-              <Penanda key={b.id} id={b.id} ukuran="kecil" />
-            ))}
-          </p>
+      <div className="mt-1.5 border-4 border-kertas ring-1 ring-garis">
+        {/* Lebar dan tinggi asli ikut dikirim: ruang foto dicadangkan, tata letak tidak melompat saat foto dimuat. */}
+        <Image
+          src={foto.berkas}
+          alt={`${id}: ${keterangan}`}
+          width={foto.lebar}
+          height={foto.tinggi}
+          unoptimized
+          priority
+          className="block aspect-[3/4] h-auto w-full bg-meja-gelap object-cover"
+        />
+      </div>
+    </figure>
+  );
+}
+
+/** Cuplikan Ruang sidang dari kasus contoh dengan hasil AI asli. Teks Pembela dan Penguji apa adanya dari hasil AI. */
+function CuplikanKasus() {
+  const bantahan = pisahIsiBantahan(c.penguji.isi);
+  const status = c.penguji.statusUji as keyof typeof LABEL_STATUS_UJI;
+  return (
+    <figure className="lembar" data-cuplikan-beranda>
+      <figcaption className="border-b border-garis px-[var(--spacing-panel)] py-2 text-kecil">
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="border-2 border-tinta px-1.5 font-bold" data-label-hasil-asli>
+            {LABEL_HASIL_AI_ASLI}
+          </span>
+          <span className="angka" data-tanggal-cuplikan>
+            Diperiksa {formatWaktu(c.diperiksa)} WIB
+          </span>
+        </p>
+        <p className="mt-1 font-bold">{c.judul}</p>
+        <p className="text-tinta-lembut">
+          {ATURAN_SHOPEE[c.kategori as KategoriRetur].judul}. {TEKS_SUMBER_ASLI}
+        </p>
+      </figcaption>
+      <div className="space-y-4 p-[var(--spacing-panel)]">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <FotoCuplikan foto={c.fotoSebelum} keterangan="Sebelum: foto packing saat dikirim" />
+          <FotoCuplikan foto={c.fotoSesudah} keterangan="Sesudah: barang retur yang kembali" />
         </div>
-        <div className="space-y-4">
-          <div>
-            <p className="text-kecil text-tinta-lembut">Syarat: {ATURAN_SHOPEE[k.kategori].judul}</p>
-            <ul className="mt-1">
-              {k.syarat.map((s) => (
-                <li key={s.idSyarat} className="flex items-center justify-between gap-2 border-t border-garis py-1.5 text-kecil first:border-t-0">
-                  <span className="flex items-center gap-2">
-                    {s.bukti.map((id) => (
-                      <Penanda key={id} id={id} ukuran="kecil" />
-                    ))}
-                    {namaSyarat(k.kategori, s.idSyarat)}
-                  </span>
-                  <LabelSyarat status={s.status} />
-                </li>
+        <div className="space-y-2 text-kecil">
+          <blockquote className="border-l-4 border-tinta pl-3" data-cuplikan-pembela>
+            <p className="cap text-isi">Pembela {c.pembela.kode}</p>
+            <p>{c.pembela.isi}</p>
+            <p className="mt-1 flex items-center gap-1.5 text-tinta-lembut">
+              Bukti:
+              {c.pembela.bukti.map((id) => (
+                <Penanda key={id} id={id as IdBukti} ukuran="kecil" />
               ))}
-            </ul>
-          </div>
-          <div className="space-y-2 text-kecil">
-            <blockquote className="border-l-4 border-tinta pl-3">
-              <p className="cap text-isi">Pembela {pembela.id}</p>
-              <p>{pembela.isi}</p>
-              <p className="mt-1 flex items-center gap-1.5 text-tinta-lembut">
-                Bukti:
-                {pembela.bukti.map((id) => (
-                  <Penanda key={id} id={id} ukuran="kecil" />
-                ))}
-              </p>
-            </blockquote>
-            <blockquote className="ml-4 border-l-4 border-dashed border-tinta-lembut pl-3">
-              <p className="cap text-isi">
-                Penguji membantah {penguji.id}
-                {penguji.statusUji && (
-                  <span
-                    className={cn(
-                      "ml-2 border px-1.5 text-kecil",
-                      penguji.statusUji === "bertahan" && "border-kuat text-kuat",
-                      penguji.statusUji === "lemah" && "border-perlu text-perlu",
-                      penguji.statusUji === "gugur" && "border-lemah text-lemah",
-                    )}
-                  >
-                    {LABEL_STATUS_UJI[penguji.statusUji]}
-                  </span>
-                )}
-              </p>
-              {penguji.celah && (
-                <p>
-                  <span className="font-bold">Celah:</span> {penguji.celah}
-                </p>
-              )}
-              <p className={cn(penguji.celah && "mt-1")}>
-                <span className="font-bold">Penilaian:</span> {penguji.isi}
-              </p>
-              <p className="mt-1 flex items-center gap-1.5 text-tinta-lembut">
-                Bukti:
-                {penguji.bukti.map((id) => (
-                  <Penanda key={id} id={id} ukuran="kecil" />
-                ))}
-              </p>
-            </blockquote>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-tinta pt-3">
-            <p className="flex items-center gap-2 text-kecil">
-              Kekuatan kasus <LabelKekuatan kekuatan={k.kekuatan} />
             </p>
-            <Link href={`/kasus/${k.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-              Buka ruang sidang
-            </Link>
-          </div>
+          </blockquote>
+          <blockquote className="ml-3 border-l-4 border-dashed border-tinta-lembut pl-3 sm:ml-4" data-cuplikan-penguji>
+            <p className="cap text-isi">
+              Penguji membantah {c.penguji.kode}
+              <span
+                className={cn(
+                  "ml-2 border px-1.5 text-kecil",
+                  status === "bertahan" && "border-kuat text-kuat",
+                  status === "lemah" && "border-perlu text-perlu",
+                  status === "gugur" && "border-lemah text-lemah",
+                )}
+              >
+                {LABEL_STATUS_UJI[status]}
+              </span>
+            </p>
+            {bantahan.celah && (
+              <p>
+                <span className="font-bold">Celah:</span> {bantahan.celah}
+              </p>
+            )}
+            <p className={cn(bantahan.celah && "mt-1")}>
+              <span className="font-bold">Penilaian:</span> {bantahan.penilaian}
+            </p>
+            {bantahan.keteranganSistem && <p className="mt-1 text-tinta-lembut">{bantahan.keteranganSistem}</p>}
+          </blockquote>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-tinta pt-3">
+          <p className="flex items-center gap-2 text-kecil">
+            Kekuatan kasus <LabelKekuatan kekuatan={dariDbKekuatan(c.kekuatan)!} />
+          </p>
+          <Link href={HREF_CONTOH} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Buka kasus contoh
+          </Link>
         </div>
       </div>
     </figure>
@@ -172,7 +171,7 @@ export default function Beranda() {
             Anda sendiri agar celahnya terlihat lebih dulu. Keputusan tetap di tangan Anda.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link href={`/kasus/${kasusDemo.id}`} className={buttonVariants({ size: "lg" })}>
+            <Link href={HREF_CONTOH} className={buttonVariants({ size: "lg" })}>
               Buka kasus contoh
             </Link>
             <Link
@@ -226,7 +225,7 @@ export default function Beranda() {
           ))}
         </ol>
         <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-garis pt-6">
-          <Link href={`/kasus/${kasusDemo.id}`} className={buttonVariants({ size: "lg" })}>
+          <Link href={HREF_CONTOH} className={buttonVariants({ size: "lg" })}>
             Buka kasus contoh
           </Link>
           <p className={cn("max-w-[var(--container-baca)] text-kecil text-tinta-lembut")}>

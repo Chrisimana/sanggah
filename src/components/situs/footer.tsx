@@ -7,8 +7,8 @@ export function Footer() {
       <div className="mx-auto grid max-w-[90rem] gap-x-8 gap-y-2 px-[var(--spacing-halaman)] py-6 text-kecil text-tinta-lembut sm:grid-cols-2">
         <p>
           <strong className="text-tinta">Tidak berafiliasi dengan Shopee.</strong>{" "}
-          Kasus contoh memakai data simulasi; hasil AI pada kasus Anda dibuat layanan AI Google dan bisa keliru. Keputusan
-          banding tetap di tangan Shopee. <strong className="text-tinta">Untuk pengguna 18 tahun ke atas.</strong>
+          Data pesanan pada kasus contoh buatan tim. Kasus contoh asli memakai foto dan jawaban AI sungguhan, kasus simulasi
+          memakai ilustrasi. Hasil AI dibuat layanan AI Google dan bisa keliru. Keputusan banding tetap di tangan Shopee. <strong className="text-tinta">Untuk pengguna 18 tahun ke atas.</strong>
         </p>
         <p className="sm:row-span-2 sm:text-right">
           Aturan bukti dari{" "}

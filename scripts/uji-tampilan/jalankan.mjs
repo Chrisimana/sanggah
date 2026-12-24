@@ -58,13 +58,44 @@ const browser = await puppeteer.launch({ executablePath: opsi.edge, headless: tr
 const konteks = await browser.createBrowserContext();
 let page = await konteks.newPage();
 
+// Frame halaman yang terlepas di Edge headless adalah galat alat uji, bukan galat aplikasi. Hanya pola ini yang diulang,
+// sekali, dengan halaman baru di konteks (cookie sesi) yang sama; pengulangan dicatat di hasil. Galat lain tetap gagal.
+const POLA_TERLEPAS = /detached Frame|frame got detached|Navigating frame was detached|Execution context was destroyed/i;
+const ulangTerlepas = [];
+const pasangPendengar = (p) => p.on("pageerror", (e) => galatJs.push(e.message.slice(0, 200)));
+async function gantiHalaman() {
+  const vp = page.viewport();
+  await page.close().catch(() => {});
+  page = await konteks.newPage();
+  pasangPendengar(page);
+  if (vp) await page.setViewport(vp);
+}
+async function langkahHalaman(nama, fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (!POLA_TERLEPAS.test(String(e?.message))) throw e;
+    ulangTerlepas.push(`${nama}: ${String(e.message).slice(0, 80)}`);
+    console.log(`DIULANG  ${nama}: frame halaman terlepas, dibuka lagi sekali`);
+    await gantiHalaman();
+    return fn();
+  }
+}
+/** Buka halaman dan tunggu sampai benar-benar siap (dokumen selesai dimuat). */
+const buka = (url, opsiGoto = { waitUntil: "networkidle2" }) =>
+  langkahHalaman(url.replace(BASE, ""), async () => {
+    const r = await page.goto(url, opsiGoto);
+    await page.waitForFunction(() => document.readyState === "complete", { timeout: 30_000 });
+    return r;
+  });
+
 const BERKAS_SISA = join(tmpdir(), "sanggah-uji-tampilan-sisa.json");
 
 /**
  * Hapus lewat DELETE /api/kasus/<id> dari halaman dengan cookie sesi pemilik kasus. Kasus putaran ini memakai
  * halaman uji; sisa putaran yang dimatikan paksa memakai konteks baru dengan cookie yang tersimpan.
  */
-async function hapusLewatBrowser(id, info) {
+async function hapusLewatHalaman(id, info) {
   let p = page;
   let ktk = null;
   if (info.sisaLama) {
@@ -83,6 +114,22 @@ async function hapusLewatBrowser(id, info) {
     throw new Error(`HTTP ${status}`);
   } finally {
     await ktk?.close();
+  }
+}
+/** Cadangan bila browser atau halamannya tidak bisa dipakai lagi: DELETE yang sama dari Node dengan cookie sesi pemilik. */
+async function hapusLewatNode(id, cookie) {
+  const r = await fetch(`${BASE}/api/kasus/${id}`, { method: "DELETE", headers: { cookie: `${cookie.name}=${cookie.value}`, origin: BASE } });
+  if (r.status === 200) return "dihapus";
+  if (r.status === 404) return "tidak_ada";
+  throw new Error(`HTTP ${r.status}`);
+}
+async function hapusLewatBrowser(id, info) {
+  try {
+    return await hapusLewatHalaman(id, info);
+  } catch (e) {
+    if (!info.cookie) throw e;
+    console.log(`Hapus ${id} lewat halaman gagal (${String(e?.message).slice(0, 60)}); dicoba lewat Node dengan cookie sesi.`);
+    return hapusLewatNode(id, info.cookie);
   }
 }
 const pembersih = buatPembersih({ hapus: hapusLewatBrowser, simpan: (d) => tulisSisa(BERKAS_SISA, d) });
@@ -121,12 +168,12 @@ const penjaga = await buatPenjagaData(PROYEK);
 let kasusId = null;
 try {
   page.setDefaultTimeout(120_000);
-  page.on("pageerror", (e) => galatJs.push(e.message.slice(0, 200)));
+  pasangPendengar(page);
   const shot = (n, full = false) => page.screenshot({ path: `${T}/${n}.png`, fullPage: full });
 
   // ---- Kasus uji ----
   await page.setViewport(VP[1440]);
-  await page.goto(`${BASE}/kasus/baru`, { waitUntil: "networkidle2" });
+  await buka(`${BASE}/kasus/baru`, { waitUntil: "networkidle2" });
   const pengantar = await page.$eval("main", (m) => m.innerText);
   cek("formulir: pengantar menyebut 24 jam dan paling lambat 48 jam", /bisa dibuka selama 24 jam, lalu dihapus paling lambat 48 jam/.test(pengantar));
   const catatanForm = await page.evaluate(() => document.body.innerText);
@@ -448,7 +495,7 @@ try {
   // ---- Ruang sidang dan /privasi ----
   await page.waitForFunction(() => !document.body.innerText.includes("Mengunggah…"));
   await page.setViewport(VP[1440]);
-  await page.goto(`${BASE}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
+  await buka(`${BASE}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
   const dekatSetuju = await page.$$eval('section[aria-labelledby="judul-periksa"] a[href="/privasi"]', (l) => l.map((a) => a.textContent.trim()));
   cek("tautan privasi dekat persetujuan AI", dekatSetuju.includes("Apa yang dikirim ke Google"), dekatSetuju.join("|"));
   const teksPeriksa = await page.$eval('section[aria-labelledby="judul-periksa"]', (s) => s.innerText);
@@ -467,7 +514,7 @@ try {
     });
   for (const w of [1440, 375]) {
     await page.setViewport(VP[w]);
-    await page.goto(`${BASE}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
+    await buka(`${BASE}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
     const k0 = await keadaanSetuju();
     cek(`${w}: teks persetujuan AI persis teks baru`, k0.teks === TEKS_SETUJU, k0.teks);
     cek(`${w}: persetujuan tidak tercentang dari awal, tombol Periksa bukti nonaktif`, !k0.dicentang && k0.tombolNonaktif);
@@ -520,7 +567,7 @@ try {
         gagal: !!document.querySelector("[data-pesan-gagal]"),
       }));
 
-    await page.goto(RUANG, { waitUntil: "networkidle2" });
+    await buka(RUANG, { waitUntil: "networkidle2" });
     const tiruan = await page.$eval(SEKSI, (s) => s.querySelector("[data-mode-tiruan]")?.textContent?.trim() ?? null);
     cek("mode tiruan aktif: label tampil sebelum Periksa bukti diklik", !!tiruan && /tidak memanggil Google/.test(tiruan), tiruan ?? "label tidak ada; jalankan server dev dengan SANGGAH_AI_TIRUAN=1");
     if (tiruan) {
@@ -539,11 +586,11 @@ try {
       const lama = page;
       page = await konteks.newPage();
       page.setDefaultTimeout(120_000);
-      page.on("pageerror", (e) => galatJs.push(e.message.slice(0, 200)));
+      pasangPendengar(page);
       await lama.close();
       await tidur(5_000);
       await page.setViewport(VP[1440]);
-      await page.goto(RUANG, { waitUntil: "networkidle2" });
+      await buka(RUANG, { waitUntil: "networkidle2" });
       await page.waitForFunction(
         () => !!document.querySelector("[data-pesan-gagal]") || /detik|menit/.test(document.querySelector("[data-lama-berjalan]")?.textContent ?? ""),
         { timeout: 30_000 },
@@ -581,7 +628,7 @@ try {
   await ujiArgumen({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
   await ujiTanpaRetur({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
 
-  await page.goto(`${BASE}/privasi`, { waitUntil: "networkidle2" });
+  await buka(`${BASE}/privasi`, { waitUntil: "networkidle2" });
   const ring = await page.$eval("[data-ringkasan-privasi]", (d) => [...d.querySelectorAll("dt")].map((x) => x.textContent.trim()));
   cek(
     "/privasi: ringkasan memisahkan perangkat, Sanggah, dan nomor telepon/email",
@@ -605,9 +652,11 @@ try {
   for (const w of [375, 1024, 1440, 1920]) {
     await page.setViewport(VP[w]);
     for (const [jalur, n] of HALAMAN) {
-      await page.goto(`${BASE}${jalur}`, { waitUntil: "networkidle2" });
-      await tidur(300);
-      const r = await page.evaluate(() => {
+      const r = await langkahHalaman(`${w} ${jalur}`, async () => {
+        await page.goto(`${BASE}${jalur}`, { waitUntil: "networkidle2" });
+        await page.waitForFunction(() => document.readyState === "complete", { timeout: 30_000 });
+        await tidur(300);
+        const ukur = await page.evaluate(() => {
         const main = document.querySelector("main") ?? document.body;
         let kiri = Infinity;
         let kanan = 0;
@@ -618,18 +667,20 @@ try {
           kanan = Math.max(kanan, b.right);
         }
         return { lebarDok: document.documentElement.scrollWidth, kiri: Math.round(kiri), sisaKanan: Math.round(innerWidth - kanan) };
+        });
+        await shot(`${w}-${n}`, true);
+        return ukur;
       });
       tata.push({ w, jalur, ...r });
       if (w >= 1440) cek(`${w} ${jalur}: isi seimbang kiri-kanan`, Math.abs(r.kiri - r.sisaKanan) <= 120, `kiri ${r.kiri}, kanan ${r.sisaKanan}`);
       cek(`${w} ${jalur}: tanpa gulir samping`, r.lebarDok <= w, `${r.lebarDok}`);
-      await shot(`${w}-${n}`, true);
     }
   }
   writeFileSync(`${T}/tata-letak.json`, JSON.stringify(tata, null, 2));
 
   // ---- Hapus kasus uji lewat tombol (alur pengguna) ----
   await page.setViewport(VP[1440]);
-  await page.goto(`${BASE}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
+  await buka(`${BASE}/kasus/${kasusId}`, { waitUntil: "networkidle2" });
   await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Hapus kasus ini sekarang").click());
   await tidur(300);
   await Promise.all([
@@ -637,7 +688,7 @@ try {
     page.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Ya, hapus permanen").click()),
   ]);
   pembersih.lepas(kasusId);
-  const sesudah = await page.goto(`${BASE}/kasus/${kasusId}`, { waitUntil: "domcontentloaded" });
+  const sesudah = await buka(`${BASE}/kasus/${kasusId}`, { waitUntil: "domcontentloaded" });
   cek("kasus uji dihapus lewat tombol (halaman kasus memberi 404)", sesudah.status() === 404, `${sesudah.status()}`);
   cek("tanpa galat JavaScript", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));
   if (penjaga) {
@@ -648,6 +699,7 @@ try {
       `kasus pengunjung sebelum uji ${penjaga.jumlahAwal} (kedaluwarsa ${penjaga.jumlahKedaluwarsa}), hilang ${d.hilang}, log kasus_baru ${d.logKasusBaru}, log cron/manual ${d.logCronAtauManual}`,
     );
   } else cek("data pengunjung utuh", false, "DATABASE_URL tidak terbaca");
+  cek("frame halaman terlepas diulang paling banyak sekali per langkah (galat alat uji, dicatat)", true, ulangTerlepas.length ? ulangTerlepas.join("; ") : "tidak ada");
 } catch (e) {
   cek("uji berjalan sampai selesai", false, e instanceof Error ? e.message.slice(0, 300) : String(e));
 } finally {

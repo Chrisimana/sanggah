@@ -6,12 +6,14 @@
  *   (susunPermintaanFoto dengan instruksi, skema, klaim seller, dan tingkat pikir aplikasi).
  * - Paling banyak 2 permintaan, semuanya ke gemini-4-hydrogen. Permintaan kedua hanya bila yang pertama gagal karena
  *   layanan sibuk (429/5xx), batas waktu, atau jaringan. Galat 400 tidak diulang. Tidak ada model lain yang dipanggil.
- * - Tanpa menulis ke database: kuota hanya DIBACA (sisaHarian) sebelum dan sesudah. Karena itu permintaan ini tidak
- *   tercatat di penghitung kuota aplikasi.
+ * - Hasil baca foto tidak ditulis ke database. Kuota: tanpa --catat-kuota hanya DIBACA (putaran 2026-12-24); dengan
+ *   --catat-kuota setiap permintaan lebih dulu mengambil giliran per menit dan jatah harian lewat kuota-ai (seperti
+ *   aplikasi), jadi tercatat di pemakaian_model_harian; bila jatah harian habis, permintaan tidak dikirim.
  * - Hasil ditulis ke folder baru di uji-ai/ dan tidak menimpa berkas yang sudah ada.
  *
  * Tanpa --asli: hanya menampilkan rencana dan bentuk skema, tanpa jaringan.
  *   node --env-file=.env.local --conditions=react-server --import tsx scripts/uji-hydrogen/skema-baru.mts [--asli]
+ *     [--catat-kuota] [--folder uji-ai/<folder baru>]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -31,9 +33,15 @@ const KASUS = "K04";
 const MAKS_PERMINTAAN = 2;
 const BATAS_WAKTU_MS = 90_000;
 const JEDA_SIBUK_MS = 10_000;
-const FOLDER = "uji-ai/2026-12-24_hydrogen-skema-baru-K04_hasil";
-
-const { values } = parseArgs({ options: { asli: { type: "boolean", default: false } } });
+const { values } = parseArgs({
+  options: {
+    asli: { type: "boolean", default: false },
+    "catat-kuota": { type: "boolean", default: false },
+    folder: { type: "string", default: "uji-ai/2026-12-24_hydrogen-skema-baru-K04_hasil" },
+  },
+});
+const FOLDER = values.folder;
+const CATAT_KUOTA = values["catat-kuota"];
 
 const cek = muatKasusUji(BERKAS_BAWAAN);
 if (cek.galat.length || cek.sha256 !== SHA_KASUS) throw new Error(`Berkas kasus tidak sesuai (${cek.sha256 ?? "-"}).`);
@@ -73,7 +81,7 @@ if (existsSync(FOLDER)) throw new Error(`${FOLDER} sudah ada; tidak ditimpa.`);
 const kunci = process.env.GEMINI_API_KEY;
 if (!kunci) throw new Error("GEMINI_API_KEY belum diisi.");
 
-const { sisaHarian } = await import("../../src/lib/server/kuota-ai");
+const { ambilGiliranMenit, ambilJatahHarian, sisaHarian } = await import("../../src/lib/server/kuota-ai");
 const sisaSebelum = await sisaHarian(MODEL);
 console.log(`Sisa kuota ${MODEL} menurut catatan aplikasi (hanya baca): ${sisaSebelum}`);
 
@@ -81,6 +89,15 @@ const klien = buatKlienGemini(kunci);
 const percobaan: { ke: number; hasil: "diterima" | "ditolak" | "sibuk" | "galat_lain"; kode: string | null; lamaMs: number }[] = [];
 let jawaban: JawabanModel | null = null;
 for (let ke = 1; ke <= MAKS_PERMINTAAN; ke++) {
+  if (CATAT_KUOTA) {
+    // Seperti aplikasi: giliran per menit lalu jatah harian; dicatat SEBELUM permintaan dikirim.
+    for (let tunggu = await ambilGiliranMenit(MODEL); tunggu > 0; tunggu = await ambilGiliranMenit(MODEL)) await new Promise((r) => setTimeout(r, tunggu));
+    if (!(await ambilJatahHarian(MODEL))) {
+      percobaan.push({ ke, hasil: "galat_lain", kode: "kuota_harian_habis", lamaMs: 0 });
+      console.log(`Permintaan ${ke}: tidak dikirim, kuota harian ${MODEL} habis menurut catatan aplikasi.`);
+      break;
+    }
+  }
   const t0 = Date.now();
   try {
     jawaban = await klien.kirim(permintaan, AbortSignal.timeout(BATAS_WAKTU_MS));
@@ -156,7 +173,7 @@ writeFileSync(
     `# Uji skema baru pada ${MODEL}: pembacaan foto ${KASUS}`,
     "",
     `Tanggal: ${new Date().toISOString()}. Berkas kasus sha256 ${cek.sha256}.`,
-    `Hanya pembacaan foto, permintaan disusun seperti aplikasi (skema tahap 7H: enum nomor bukti, isi_packing wajib). Paling banyak ${MAKS_PERMINTAAN} permintaan ke ${MODEL}, tanpa model lain, tanpa menulis ke database (kuota hanya dibaca; permintaan ini tidak tercatat di penghitung kuota aplikasi).`,
+    `Hanya pembacaan foto, permintaan disusun seperti aplikasi (skema tahap 7H: enum nomor bukti, isi_packing wajib). Paling banyak ${MAKS_PERMINTAAN} permintaan ke ${MODEL}, tanpa model lain, ${CATAT_KUOTA ? "hasil baca tidak ditulis ke database; setiap permintaan dicatat di kuota aplikasi sebelum dikirim." : "tanpa menulis ke database (kuota hanya dibaca; permintaan ini tidak tercatat di penghitung kuota aplikasi)."}`,
     "",
     `Skema: properti ${bentukSkema.properti.join(", ")}; enum nomor bukti ${bentukSkema.adaEnumNomor ? "ada" : "tidak ada"}; isi_packing wajib ${bentukSkema.isiPackingWajib ? "ya" : "tidak"}; panjang ${bentukSkema.panjangSkema} karakter.`,
     "",
@@ -168,7 +185,7 @@ writeFileSync(
     "",
     ...teksLaporan,
     "",
-    `Sisa kuota ${MODEL} menurut catatan aplikasi: ${sisaSebelum} sebelum, ${sisaSesudah} sesudah (tidak berubah karena uji ini tidak menulis ke database).`,
+    `Sisa kuota ${MODEL} menurut catatan aplikasi: ${sisaSebelum} sebelum, ${sisaSesudah} sesudah${CATAT_KUOTA ? " (setiap permintaan dicatat)." : " (tidak berubah karena uji ini tidak menulis ke database)."}`,
     "",
   ].join("\n"),
 );

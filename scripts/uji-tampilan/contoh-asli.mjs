@@ -10,7 +10,7 @@
 //    Riwayat, keputusan di dua sesi, berkas banding, tidak bisa dihapus atau diperiksa, salinan (centang wajib, klik
 //    ganda, dua permintaan bersamaan, batas sesi, pemeriksaan AI tiruan, hapus), tangkapan layar 375 dan 1440 px;
 // 5. di akhir (juga saat gagal atau Ctrl+C): mematikan server dev miliknya, menghapus objek bucket milik skema uji,
-//    DROP SCHEMA, dan memeriksa skema public tetap tanpa kasus asli.
+//    DROP SCHEMA, dan memeriksa isi kasus asli di skema public (sejak tahap 8B sudah ada) tidak berubah oleh uji.
 //
 //   node scripts/uji-tampilan/contoh-asli.mjs --folder uji-ai/<folder>
 // Port 3100 harus kosong. Dijalankan dengan node, bukan tsx.
@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
+import { rata, teksAiKasus } from "./teks-ai.mjs";
 import { buatPenghapusObjek, buatSkemaUji, bukaDb, daftarSkemaUji, hapusSkemaUji, kunciObjekSkema } from "./skema-uji.mjs";
 
 const PROYEK = fileURLToPath(new URL("../..", import.meta.url));
@@ -50,7 +51,6 @@ const cek = (n, ok, info = "") => {
   console.log(`${ok ? "LULUS" : "GAGAL"}  ${n}${info ? `  (${info})` : ""}`);
 };
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
-const rata = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
 const VP = {
   375: { width: 375, height: 812, deviceScaleFactor: 1, isMobile: true, hasTouch: true },
   1440: { width: 1440, height: 900, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
@@ -105,11 +105,29 @@ for (const n of sisaLama) {
   console.log(`Sisa putaran sebelumnya dibersihkan: ${n} (${k} objek)`);
 }
 
-const publikAsli = async () => Number((await q("SELECT count(*)::int AS n FROM public.kasus WHERE slug = ANY($1) OR jenis_contoh = 'asli'", [SLUG]))[0].n);
+// Sidik isi public untuk kasus contoh asli dan semua baris turunannya, ditambah salinan di public. Uji ini tidak boleh
+// mengubahnya: semua tulis terjadi di skema uji. Hanya membaca.
+const publikSidik = async () => {
+  const r = await q(`WITH k AS (SELECT id FROM public.kasus WHERE slug = ANY($1) OR jenis_contoh = 'asli'),
+    p AS (SELECT id FROM public.pemeriksaan WHERE kasus_id IN (SELECT id FROM k))
+    SELECT (SELECT count(*) FROM k)::int AS kasus,
+      (SELECT count(*) FROM public.kasus WHERE disalin_dari IN (SELECT id FROM k))::int AS salinan,
+      md5(concat_ws('|',
+        (SELECT string_agg(md5(t::text), ',' ORDER BY t.id) FROM public.kasus t WHERE id IN (SELECT id FROM k)),
+        (SELECT string_agg(md5(t::text), ',' ORDER BY t.id) FROM public.bukti t WHERE kasus_id IN (SELECT id FROM k)),
+        (SELECT string_agg(md5(t::text), ',' ORDER BY t.id) FROM public.pemeriksaan t WHERE id IN (SELECT id FROM p)),
+        (SELECT string_agg(md5(t::text), ',' ORDER BY t.id) FROM public.langkah_agen t WHERE pemeriksaan_id IN (SELECT id FROM p)),
+        (SELECT string_agg(md5(t::text), ',' ORDER BY t.id) FROM public.argumen t WHERE pemeriksaan_id IN (SELECT id FROM p)),
+        (SELECT string_agg(md5(t::text), ',' ORDER BY t.id) FROM public.hasil_syarat t WHERE pemeriksaan_id IN (SELECT id FROM p)),
+        (SELECT count(*)::text FROM public.keputusan WHERE pemeriksaan_id IN (SELECT id FROM p)),
+        (SELECT count(*)::text FROM public.log_aktivitas WHERE kasus_id IN (SELECT id FROM k)))) AS sidik`, [SLUG]);
+  return r[0];
+};
+const sidikAwal = await publikSidik();
 
 try {
   // 2. Skema uji.
-  cek("sebelum uji: skema public tanpa kasus asli", (await publikAsli()) === 0);
+  cek("sebelum uji: sidik isi kasus asli di public dicatat (hanya baca)", sidikAwal.kasus === 3 || sidikAwal.kasus === 0, `${sidikAwal.kasus} kasus, ${sidikAwal.salinan} salinan`);
   writeFileSync(BERKAS_SISA, JSON.stringify({ skema: [SKEMA] }));
   await buatSkemaUji(pool, SKEMA, `${PROYEK}scripts/sql/tahap8b-kasus-contoh-asli.sql`);
   const isiSkema = await qs("SELECT jenis_contoh::text AS j, count(*)::int AS n FROM {s}.kasus GROUP BY 1 ORDER BY 1");
@@ -159,7 +177,7 @@ try {
     }));
     const iA = d.judul.indexOf("Kasus contoh dengan hasil AI asli");
     const iM = d.judul.indexOf("Kasus Anda");
-    const iS = d.judul.indexOf("Kasus contoh");
+    const iS = d.judul.indexOf("Kasus contoh simulasi");
     cek(`${w}: daftar: urutan asli, Kasus Anda, simulasi`, r.status() === 200 && iA === 0 && iM > iA && iS > iM, d.judul.join(" | "));
     cek(`${w}: daftar: tiga judul kasus asli`, SLUG.every((s) => d.asli.some((t) => t.includes(JUDUL[s]))) && d.asli.length === 3);
     cek(`${w}: daftar: kode kasus uji (K01/K04/K08) tidak tampil`, !/\bK0[148]\b/.test(d.teks));
@@ -170,27 +188,10 @@ try {
   // 4b. Ruang sidang tiap kasus asli: label, keterangan, foto statis, teks AI sama dengan database uji.
   const idKasus = {};
   for (const slug of SLUG) {
-    const [k] = await qs("SELECT id::text AS id FROM {s}.kasus WHERE slug = $1", [slug]);
-    idKasus[slug] = k.id;
-    const [p] = await qs("SELECT id::text AS id, alasan, catatan_pembela, risiko_penguji, model_foto, (extract(epoch FROM selesai_pada) * 1000)::float8 AS t FROM {s}.pemeriksaan WHERE kasus_id = $1", [k.id]);
-    const syarat = await qs("SELECT catatan FROM {s}.hasil_syarat WHERE pemeriksaan_id = $1", [p.id]);
-    const temuan = await qs("SELECT terlihat, tidak_pasti FROM {s}.temuan_foto WHERE pemeriksaan_id = $1", [p.id]);
-    const banding = await qs("SELECT keterangan FROM {s}.perbandingan_foto WHERE pemeriksaan_id = $1 AND keterangan IS NOT NULL", [p.id]);
-    const argumen = await qs("SELECT kode, pihak::text AS pihak, isi FROM {s}.argumen WHERE pemeriksaan_id = $1 ORDER BY urutan", [p.id]);
-    const langkah = await qs("SELECT judul, hasil FROM {s}.langkah_agen WHERE pemeriksaan_id = $1 ORDER BY urutan", [p.id]);
-    const teksAi = [
-      ...rata(p.alasan).split(/(?<=\.) (?=[A-Z])/).filter(Boolean).map((t) => ["alasan", t]),
-      ...(p.catatan_pembela ? [["catatan Pembela", p.catatan_pembela]] : []),
-      ...(p.risiko_penguji ? [["risiko Penguji", p.risiko_penguji]] : []),
-      ...syarat.map((x) => ["syarat", x.catatan]),
-      ...temuan.flatMap((x) => [["foto terlihat", x.terlihat], ["foto tidak pasti", x.tidak_pasti]]).filter(([, t]) => rata(t) && rata(t) !== "-"),
-      ...banding.map((x) => ["perbandingan", x.keterangan]),
-      ...argumen.flatMap((a) =>
-        a.pihak === "pembela"
-          ? [[`Pembela ${a.kode}`, a.isi]]
-          : a.isi.split("\n").map((b) => [`Penguji ${a.kode}`, b.replace(/^(Celah|Penilaian|Keterangan sistem): /, "")]),
-      ),
-    ];
+    const harap = await teksAiKasus(q, SKEMA, slug);
+    idKasus[slug] = harap.id;
+    const { teks: teksAi, langkah } = harap;
+    const p = { model_foto: harap.modelFoto };
     for (const w of [1440, 375]) {
       await A.setViewport(VP[w]);
       const r = await A.goto(`${BASE}/kasus/${slug}`, { waitUntil: "networkidle2" });
@@ -210,7 +211,7 @@ try {
       const teks = rata(d.teks);
       cek(`${w} ${slug}: HTTP 200, label "Kasus contoh, hasil AI asli"`, r.status() === 200 && d.label === "Kasus contoh, hasil AI asli", d.label);
       cek(`${w} ${slug}: keterangan hasil AI asli, asal foto dan data`, d.info && teks.includes("Foto milik tim Sanggah. Data pesanan buatan untuk contoh."));
-      const harapTanggal = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(Number(p.t)));
+      const harapTanggal = harap.tanggal;
       cek(`${w} ${slug}: tanggal pemeriksaan asli dan model foto`, rata(d.tanggal) === `${harapTanggal} WIB` && d.model === `${p.model_foto} (model cadangan)`, `${d.tanggal} | ${d.model}`);
       cek(`${w} ${slug}: catatan tim terpisah dari jawaban AI`, rata(d.tim) === `Catatan tim Sanggah: ${CATATAN_TIM}`);
       cek(`${w} ${slug}: foto statis tampil`, d.foto.length >= 3 && d.foto.every((f) => f.src?.startsWith("/kasus-asli/") && f.lebar > 0), `${d.foto.length} foto`);
@@ -362,13 +363,13 @@ try {
 
   cek("tanpa galat JavaScript di halaman", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));
   cek("server dev uji memakai skema uji", readFileSync(`${T}/server-dev.log`, "utf8").includes(`memakai skema database uji ${SKEMA}`));
-  cek("selama uji: skema public tetap tanpa kasus asli (tidak terlihat pengunjung online)", (await publikAsli()) === 0);
+  cek("selama uji: isi kasus asli di public tidak berubah, tanpa salinan baru di public", JSON.stringify(await publikSidik()) === JSON.stringify(sidikAwal));
 } catch (e) {
   cek("uji berhenti karena galat", false, e?.stack?.split("\n").slice(0, 3).join(" ") ?? String(e));
 } finally {
   await bersihkan();
   const sisa = (await daftarSkemaUji(pool)).filter((n) => n === SKEMA);
-  cek("setelah uji: skema uji terhapus, public tanpa kasus asli", sisa.length === 0 && (await publikAsli()) === 0);
+  cek("setelah uji: skema uji terhapus, isi kasus asli di public tidak berubah", sisa.length === 0 && JSON.stringify(await publikSidik()) === JSON.stringify(sidikAwal));
   await pool.end();
   const gagal = hasil.filter((h) => !h.ok);
   writeFileSync(`${T}/hasil.json`, JSON.stringify({ waktu: new Date().toISOString(), skema: SKEMA, lulus: hasil.length - gagal.length, gagal: gagal.length, hasil }, null, 2));

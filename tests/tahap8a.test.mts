@@ -22,7 +22,9 @@ import {
   LABEL_KASUS_CONTOH_ASLI,
   LABEL_KASUS_PENGGUNA,
 } from "../src/lib/label-kasus";
-import { BERKAS_DATA, BERKAS_SQL_ISI, BERKAS_SQL_MUNDUR, isiBerkasData, susunSemua } from "../scripts/db-contoh-asli.mjs";
+import { BERKAS_CUPLIKAN, BERKAS_DATA, BERKAS_SQL_ISI, BERKAS_SQL_MUNDUR, isiBerkasCuplikan, isiBerkasData, susunSemua, ukuranWebp } from "../scripts/db-contoh-asli.mjs";
+import { CUPLIKAN_BERANDA } from "../src/data/cuplikan-beranda";
+import { pisahIsiBantahan } from "../src/lib/isi-bantahan";
 import { KEPALA_SQL_ISI, KEPALA_SQL_MUNDUR, sqlIsi, sqlMundur } from "../scripts/contoh-asli/susun";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -127,5 +129,37 @@ describe("kasus contoh asli: berkas tersusun", () => {
         assert.match(String(nilai(b.kolom.berkas_statis)), /^\/kasus-asli\/[a-z0-9-]{1,40}\.webp$/);
       }
     }
+  });
+});
+
+describe("8B: cuplikan beranda dan teks contoh", () => {
+  const kasus = susunSemua();
+  it("cuplikan beranda sama persis dengan susunan ulang dari sumber", () => {
+    assert.equal(readFileSync(BERKAS_CUPLIKAN, "utf8"), isiBerkasCuplikan(kasus));
+  });
+  it("teks Pembela dan Penguji sama dengan baris argumen sumber, tanpa disunting", () => {
+    const k = kasus.find((x) => x.sumber.slug === CUPLIKAN_BERANDA.slug)!;
+    const argumen = k.baris.filter((b) => b.tabel === "argumen").map((b) => b.kolom);
+    const isi = (pihak: string) => argumen.find((a) => nilai(a.pihak) === pihak && nilai(a.kode) === "P1")!.isi;
+    assert.equal(CUPLIKAN_BERANDA.pembela.isi, nilai(isi("pembela")));
+    assert.equal(CUPLIKAN_BERANDA.penguji.isi, nilai(isi("penguji")));
+    const b = pisahIsiBantahan(CUPLIKAN_BERANDA.penguji.isi);
+    assert.ok(b.celah && b.penilaian && b.celah.length > 20 && b.penilaian.length > 20);
+    assert.equal(CUPLIKAN_BERANDA.judul, "Tutup dan sedotan botol tidak kembali");
+  });
+  it("foto sebelum dan sesudah: packing dan barang retur, ukuran sesuai berkas", () => {
+    assert.equal(CUPLIKAN_BERANDA.fotoSebelum.jenis, "packing");
+    assert.equal(CUPLIKAN_BERANDA.fotoSesudah.jenis, "barang_retur");
+    for (const f of [CUPLIKAN_BERANDA.fotoSebelum, CUPLIKAN_BERANDA.fotoSesudah]) {
+      const u = ukuranWebp(readFileSync(`public${f.berkas}`));
+      assert.deepEqual([u.lebar, u.tinggi], [f.lebar, f.tinggi]);
+    }
+  });
+  it("teks yang menyebut semua kasus contoh sebagai data simulasi sudah diganti", () => {
+    for (const f of ["src/components/situs/footer.tsx", "src/app/kasus/page.tsx", "src/app/privasi/page.tsx", "src/lib/situs.ts", "src/lib/pesan-ai.ts"]) {
+      const t = readFileSync(f, "utf8");
+      assert.doesNotMatch(t, /Kasus contoh (memakai|adalah) data simulasi|Hasilnya simulasi tetap|Kasus contoh tidak memakai AI\./, f);
+    }
+    assert.match(readFileSync("src/components/situs/footer.tsx", "utf8"), /Kasus contoh asli memakai foto dan jawaban AI sungguhan/);
   });
 });

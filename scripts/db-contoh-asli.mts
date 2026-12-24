@@ -29,6 +29,63 @@ import {
 export const BERKAS_SQL_ISI = "scripts/sql/tahap8b-kasus-contoh-asli.sql";
 export const BERKAS_SQL_MUNDUR = "scripts/sql/tahap8b-kasus-contoh-asli-mundur.sql";
 export const BERKAS_DATA = "src/data/kasus-asli.ts";
+export const BERKAS_CUPLIKAN = "src/data/cuplikan-beranda.ts";
+
+/** Cuplikan beranda: kasus, foto sebelum dan sesudah, dan satu argumen Pembela beserta bantahan Penguji. */
+export const PILIHAN_CUPLIKAN = { slug: "tutup-botol-hilang", fotoSebelum: 1, fotoSesudah: 3, argumen: "P1" } as const;
+
+/** Lebar dan tinggi gambar WebP (VP8, VP8L, VP8X) dari isi berkas. */
+export function ukuranWebp(b: Buffer): { lebar: number; tinggi: number } {
+  if (b.toString("latin1", 0, 4) !== "RIFF" || b.toString("latin1", 8, 12) !== "WEBP") throw new Error("Bukan WebP.");
+  const jenis = b.toString("latin1", 12, 16);
+  if (jenis === "VP8X") return { lebar: 1 + b.readUIntLE(24, 3), tinggi: 1 + b.readUIntLE(27, 3) };
+  if (jenis === "VP8 ") return { lebar: b.readUInt16LE(26) & 0x3fff, tinggi: b.readUInt16LE(28) & 0x3fff };
+  if (jenis === "VP8L") {
+    const v = b.readUInt32LE(21);
+    return { lebar: 1 + (v & 0x3fff), tinggi: 1 + ((v >> 14) & 0x3fff) };
+  }
+  throw new Error(`Jenis WebP tidak dikenal: ${jenis}`);
+}
+
+const nilaiKolom = (x: unknown) => (x && typeof x === "object" && "v" in x ? (x as { v: unknown }).v : x);
+
+export function isiBerkasCuplikan(kasus: KasusAsliTersusun[]): string {
+  const k = kasus.find((x) => x.sumber.slug === PILIHAN_CUPLIKAN.slug);
+  if (!k) throw new Error("Kasus cuplikan tidak ada.");
+  const baris = (t: string) => k.baris.filter((b) => b.tabel === t).map((b) => b.kolom);
+  const nomorBukti = new Map(baris("bukti").map((b) => [String(nilaiKolom(b.id)), Number(nilaiKolom(b.nomor))]));
+  const argumen = baris("argumen");
+  const rujukan = (id: unknown) =>
+    baris("argumen_bukti")
+      .filter((x) => nilaiKolom(x.argumen_id) === nilaiKolom(id))
+      .sort((a, b) => Number(nilaiKolom(a.urutan)) - Number(nilaiKolom(b.urutan)))
+      .map((x) => `B${nomorBukti.get(String(nilaiKolom(x.bukti_id)))}`);
+  const pembela = argumen.find((a) => nilaiKolom(a.pihak) === "pembela" && nilaiKolom(a.kode) === PILIHAN_CUPLIKAN.argumen)!;
+  const penguji = argumen.find((a) => nilaiKolom(a.pihak) === "penguji" && nilaiKolom(a.kode) === PILIHAN_CUPLIKAN.argumen)!;
+  const p = baris("pemeriksaan")[0];
+  const foto = (nomor: number) => {
+    const f = k.foto.find((x) => x.foto.nomor === nomor)!;
+    return { nomor, jenis: f.foto.jenis, berkas: f.foto.berkas, ...ukuranWebp(f.isi) };
+  };
+  const data = {
+    slug: k.sumber.slug,
+    judul: k.sumber.judul,
+    kategori: nilaiKolom(k.baris.find((b) => b.tabel === "kasus")!.kolom.aturan_id),
+    kekuatan: nilaiKolom(p.kekuatan),
+    diperiksa: k.acuan,
+    fotoSebelum: foto(PILIHAN_CUPLIKAN.fotoSebelum),
+    fotoSesudah: foto(PILIHAN_CUPLIKAN.fotoSesudah),
+    pembela: { kode: nilaiKolom(pembela.kode), isi: nilaiKolom(pembela.isi), bukti: rujukan(pembela.id) },
+    penguji: { kode: nilaiKolom(penguji.kode), isi: nilaiKolom(penguji.isi), statusUji: nilaiKolom(penguji.status_uji), bukti: rujukan(penguji.id) },
+  };
+  return `/**
+ * Cuplikan beranda dari kasus contoh asli "${k.sumber.judul}". DISUSUN scripts/db-contoh-asli.mts dari salinan hasil uji
+ * yang sama dengan baris database; jangan diubah tangan. Teks Pembela dan Penguji (kolom argumen.isi) apa adanya;
+ * Celah dan Penilaian dipisah saat tampil dengan pisahIsiBantahan. Ukuran foto dibaca dari berkasnya.
+ */
+export const CUPLIKAN_BERANDA = ${JSON.stringify(data, null, 2)} as const;
+`;
+}
 
 
 export function susunSemua(): KasusAsliTersusun[] {
@@ -181,6 +238,7 @@ if (process.argv[1]?.replace(/\\/g, "/").endsWith("scripts/db-contoh-asli.mts"))
     mkdirSync("public/kasus-asli", { recursive: true });
     for (const k of kasus) for (const f of k.foto) tulisSama(`public${f.foto.berkas}`, f.isi);
     tulisSama(BERKAS_DATA, isiBerkasData(kasus));
+    tulisSama(BERKAS_CUPLIKAN, isiBerkasCuplikan(kasus));
     tulisSama(BERKAS_SQL_ISI, `${KEPALA_SQL_ISI}\nBEGIN;\n\n${sqlIsi(kasus)}\nCOMMIT;\n`);
     tulisSama(BERKAS_SQL_MUNDUR, `${KEPALA_SQL_MUNDUR}\nBEGIN;\n${sqlMundur(kasus)}COMMIT;\n`);
   } else if (values.periksa) {

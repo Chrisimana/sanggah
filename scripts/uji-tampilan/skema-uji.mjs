@@ -28,7 +28,8 @@ export function bukaDb(proyek) {
 
 /** Urutan salin baris contoh simulasi (induk dulu). Kolom sama persis karena tabel dibuat dengan LIKE. */
 const SALIN_CONTOH = [
-  ["kasus", "contoh"],
+  // Hanya kasus contoh simulasi: kasus contoh asli di public (tahap 8B) dibuat lagi oleh SQL data di skema uji.
+  ["kasus", "contoh AND jenis_contoh = 'simulasi'"],
   ["pesan_chat", "kasus_id IN (SELECT id FROM {s}.kasus)"],
   ["bukti", "kasus_id IN (SELECT id FROM {s}.kasus)"],
   ["pemeriksaan", "kasus_id IN (SELECT id FROM {s}.kasus) AND sesi_id IS NULL AND lanjutan_dari IS NULL"],

@@ -149,9 +149,9 @@ async function IsiDaftar() {
         )}
       </section>
       <section aria-labelledby="judul-contoh" className="mt-10">
-        <h2 id="judul-contoh" className="text-besar">Kasus contoh</h2>
+        <h2 id="judul-contoh" className="text-besar">Kasus contoh simulasi</h2>
         <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
-          Tersedia untuk semua pengunjung. Keputusan Anda pada kasus contoh hanya terlihat oleh Anda. Sisa waktu kasus
+          Memakai ilustrasi pengganti foto dan hasil yang ditulis tim, bukan jawaban AI. Tersedia untuk semua pengunjung. Keputusan Anda pada kasus contoh hanya terlihat oleh Anda. Sisa waktu kasus
           contoh dihitung dari jam simulasi {formatWaktu(WAKTU_SIMULASI)} WIB.
         </p>
         <TabelKasus daftar={contoh} sekarang={sekarang} judul="Kasus contoh simulasi" />
@@ -179,7 +179,7 @@ export default async function HalamanKasus({ searchParams }: PageProps<"/kasus">
         <div>
           <h1 className="text-judul">Kasus retur</h1>
           <p className="mt-2 max-w-[var(--container-baca)] text-tinta-lembut">
-            Kasus Anda dan kasus contoh, diurutkan dari batas waktu banding paling dekat. Kasus contoh memakai data simulasi; kasus Anda tidak bisa dibuka lagi setelah 24 jam.
+            Kasus Anda dan kasus contoh, diurutkan dari batas waktu banding paling dekat. Data pesanan pada kasus contoh buatan tim; kasus Anda tidak bisa dibuka lagi setelah 24 jam.
           </p>
         </div>
         <Link href="/kasus/baru" className={buttonVariants({ variant: "outline" })}>

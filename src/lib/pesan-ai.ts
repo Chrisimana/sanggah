@@ -134,7 +134,7 @@ export const LABEL_JENIS_BANDING = {
 
 /** E8: pesan khusus saat kasus contoh diperiksa (ulang). */
 export const PESAN_KASUS_CONTOH_AI =
-  "Kasus contoh tidak memakai AI. Hasilnya simulasi tetap. Buat kasus baru untuk mencoba pemeriksaan AI.";
+  "Kasus contoh tidak bisa diperiksa ulang. Buat kasus baru, atau pakai Coba periksa sendiri pada kasus contoh dengan hasil AI asli.";
 
 /** Pemberitahuan sebelum menekan "Periksa bukti" (keputusan pemilik proyek: foto terkunci setelah pemeriksaan AI apa pun). */
 /**
