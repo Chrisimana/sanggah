@@ -67,7 +67,7 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
       <h3 id="judul-periksa" className="text-sedang">{ulang ? "Periksa ulang dengan AI" : "Periksa bukti dengan AI"}</h3>
       <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
         Agen membaca foto unggahan, mencocokkan syarat bukti Shopee, lalu memberi penilaian. Keputusan tetap di tangan Anda.
-        Batas 2 pemeriksaan AI per hari.
+        Batas {kasus.batasPeriksaHarian} pemeriksaan AI per hari untuk setiap pengunjung.
       </p>
       <label htmlFor={idSetuju} className="mt-3 flex max-w-[var(--container-baca)] items-start gap-2 text-kecil">
         <input

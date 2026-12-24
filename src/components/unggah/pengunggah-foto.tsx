@@ -140,7 +140,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
       <h3 id={`${id}-judul`} className="text-sedang">Tambah foto bukti</h3>
       <p className="text-kecil text-tinta-lembut">
         Sebelum diunggah, Anda menutup data pribadi di foto. Foto lalu dikecilkan di browser (maks 1600 px, di
-        bawah 2 MB) tanpa metadata lokasi. Sisa slot: <strong className="angka text-tinta">{sisa}</strong> dari 6.
+        bawah 2 MB) tanpa metadata seperti lokasi. Foto asli dan nama berkasnya tidak dikirim. Sisa slot: <strong className="angka text-tinta">{sisa}</strong> dari 6.
       </p>
       <p className="border-l-4 border-lemah bg-lemah-muda px-3 py-1.5 text-kecil font-bold text-lemah">
         Jangan unggah data pribadi pembeli. Tutup nama, alamat, nomor telepon, dan barcode di foto.
@@ -205,7 +205,7 @@ export function PengunggahFoto({ kasusId, slotTersisa }: { kasusId: string; slot
           <p id={`${id}-jenis-bantuan`} className="text-kecil text-tinta-lembut">
             {jenis
               ? jenis === "label_resi"
-                ? "Foto label resi tertutup seluruhnya; Anda hanya membuka bagian nomor resi."
+                ? "Foto label resi tertutup seluruhnya; buka bagian nomor resi saja."
                 : `Foto berikutnya dicatat sebagai ${LABEL_JENIS_FOTO[jenis].toLowerCase()}.`
               : "Pilih jenis foto dulu. Tombol pilih foto aktif setelah jenis dipilih."}
           </p>

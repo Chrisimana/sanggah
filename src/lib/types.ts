@@ -247,6 +247,8 @@ export interface Kasus {
   kedaluwarsaPada: string | null;
   /** Foto yang masih bisa ditambahkan (hanya kasus milik sendiri). */
   slotFotoTersisa: number;
+  /** Batas pemeriksaan AI per sesi per hari dari konfigurasi server (bawaan 2). */
+  batasPeriksaHarian: number;
   /** Pernyataan seller (opsional). Bukan bukti. */
   klaimSeller: string | null;
   /** true setelah ada pemeriksaan AI apa pun: foto lama tidak bisa dihapus atau diganti jenisnya. */

@@ -13,6 +13,14 @@ export const metadata: Metadata = {
  *   disebut: https://neon.com/docs/storage/s3-compatibility
  * Karena lama simpan salinan di penyedia tidak bisa dipastikan, halaman ini menyebut bahwa salinan itu bisa bertahan
  * lebih lama. Jangan menambah klaim yang belum dicek.
+ *
+ * Pasangan kalimat dan kodenya (dicocokkan ulang setelah tahap 7A):
+ * - foto asli dan nama berkas: src/components/unggah/pengunggah-foto.tsx dan penutup-foto.tsx (hanya hasil kanvas yang dikirim)
+ * - penyamaran: src/lib/samarkan.ts lewat src/lib/server/aksi-kasus.ts (teks bebas, chat, catatan keputusan, teks argumen)
+ * - data ke Google: susunDataPesanan di src/lib/agen/koordinator.ts; foto hanya dikirim pembaca foto (periksa-foto.ts);
+ *   "Lanjutkan uji argumen" hanya teks (argumen.ts)
+ * - wilayah: vercel.json (sin1); Neon dan bucket di ap-southeast-1
+ * - lama simpan: kedaluwarsa 24 jam, cron harian /api/bersihkan; sesi dan hitungan kuota tidak ikut terhapus bersama kasus
  */
 export default function HalamanPrivasi() {
   return (
@@ -27,14 +35,22 @@ export default function HalamanPrivasi() {
           </p>
         </header>
 
-        <section aria-labelledby="judul-ringkas" className="lembar p-[var(--spacing-panel)]">
+        <section aria-labelledby="judul-ringkas" className="lembar p-[var(--spacing-panel)]" data-ringkasan-privasi>
           <h2 id="judul-ringkas" className="text-sedang">Ringkasnya</h2>
           <dl className="mt-3 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-            <Poin judul="Yang tidak dikirim">
-              Foto asli, nama berkas, nomor pesanan, dan tanggal. Nomor telepon dan email diganti [disamarkan].
+            <Poin judul="Tidak pernah keluar dari perangkat Anda">
+              Foto asli yang belum ditutup dan nama berkasnya. Yang diunggah hanya foto setelah ditutup.
+            </Poin>
+            <Poin judul="Disimpan di Sanggah, tidak dikirim ke Google">
+              Nomor pesanan dan tanggal yang Anda isi. Harga hanya dikirim untuk kategori jumlah barang atau dana yang salah.
+            </Poin>
+            <Poin judul="Nomor telepon dan email">
+              Sampai ke server saat kasus disimpan, lalu diganti [disamarkan] sebelum masuk database dan sebelum dikirim ke
+              Google.
             </Poin>
             <Poin judul="Kapan dikirim ke Google">
-              Hanya saat Anda menekan &ldquo;Periksa bukti&rdquo; setelah mencentang persetujuan.
+              Saat Anda menekan &ldquo;Periksa bukti&rdquo; setelah mencentang persetujuan, dan saat menekan
+              &ldquo;Lanjutkan uji argumen&rdquo; pada pemeriksaan yang sama.
             </Poin>
             <Poin judul="Berapa lama disimpan">
               Tidak bisa dibuka lagi setelah 24 jam, dihapus permanen paling lambat 48 jam. Salinan cadangan penyedia bisa
@@ -54,43 +70,57 @@ export default function HalamanPrivasi() {
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              Nomor telepon dan alamat email di teks bebas dan chat diganti menjadi [disamarkan] oleh server sebelum
-              disimpan. Teks aslinya tidak disimpan. Nomor pesanan tidak diubah.
+              Nomor telepon dan alamat email di teks bebas (produk, varian, alasan, tuntutan, klaim), chat, catatan keputusan,
+              dan kalimat argumen yang Anda ubah sampai ke server saat disimpan, lalu diganti menjadi [disamarkan] sebelum
+              masuk database. Teks aslinya tidak disimpan. Nomor pesanan tidak diubah.
             </li>
             <li>
               Foto ditutup di browser Anda sebelum diunggah. Bagian yang Anda tutup dilukis hitam langsung ke foto, lalu
-              foto dikecilkan dan disimpan ulang tanpa metadata lokasi. Foto asli dan nama berkasnya tidak dikirim.
+              foto dikecilkan dan disimpan ulang tanpa metadata seperti lokasi. Hanya hasil itu yang diunggah; foto asli dan
+              nama berkasnya tidak pernah keluar dari perangkat Anda.
             </li>
             <li>
-              Foto label resi tertutup seluruhnya dari awal; Anda hanya membuka nomor resi. Foto resi lengkap Anda
-              lampirkan langsung di Shopee, bukan di Sanggah.
+              Foto label resi tertutup seluruhnya dari awal. Anda membuka bagian yang perlu terlihat, cukup nomor resi.
+              Foto resi lengkap Anda lampirkan langsung di Shopee, bukan di Sanggah.
             </li>
           </ul>
         </Bagian>
 
         <Bagian judul="Yang disimpan">
           <ul className="list-disc space-y-1 pl-5">
-            <li>Isian kasus, foto yang sudah ditutup, hasil pemeriksaan AI, keputusan Anda, dan riwayat kasus.</li>
+            <li>
+              Isian kasus (termasuk nomor pesanan dan tanggal), foto yang sudah ditutup, hasil pemeriksaan AI, keputusan
+              Anda, dan riwayat kasus.
+            </li>
+            <li>Catatan teknis setiap panggilan AI: model, lama, dan jumlah token, tanpa isi.</li>
             <li>
               Satu cookie, <strong>sanggah_sesi</strong>, berisi kode acak untuk mengenali kasus milik browser ini (berlaku
               30 hari). Database hanya menyimpan hash kode itu.
             </li>
             <li>Hitungan pemakaian kuota pemeriksaan AI per sesi dan per hari, tanpa isi kasus.</li>
-            <li>Catatan galat server hanya berisi kode galat, bukan isi foto atau chat.</li>
+            <li>
+              Saat terjadi galat, server mencatat jenis dan pesan galat teknis beserta kode acak, bukan isi foto, chat, atau
+              jawaban AI.
+            </li>
           </ul>
         </Bagian>
 
         <Bagian judul="Ke mana data dikirim">
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              <strong>Layanan AI Google (Gemini)</strong>, hanya saat Anda menekan &ldquo;Periksa bukti&rdquo; setelah
-              mencentang persetujuan. Yang dikirim: foto yang sudah ditutup, kategori, produk, varian, jumlah, alasan dan
-              tuntutan pembeli, chat, dan klaim Anda. Nomor pesanan dan tanggal tidak dikirim; harga hanya dikirim untuk
-              kategori jumlah barang atau dana yang salah. Google dapat memakai data ini untuk mengembangkan produknya.
+              <strong>Layanan AI Google (Gemini)</strong>, saat Anda menekan &ldquo;Periksa bukti&rdquo; setelah
+              mencentang persetujuan. Yang dikirim: foto yang sudah ditutup, kategori, produk dan varian, jumlah, alasan dan
+              tuntutan pembeli, klaim Anda, isi chat tanpa waktunya, dan jenis setiap foto. Nomor pesanan dan tanggal tidak
+              dikirim; harga hanya dikirim untuk kategori jumlah barang atau dana yang salah. Google dapat memakai data ini
+              untuk mengembangkan produknya.
             </li>
             <li>
-              <strong>Neon</strong> menyimpan database dan foto (wilayah Singapura). <strong>Vercel</strong> menjalankan
-              situs ini (wilayah Singapura).
+              &ldquo;Lanjutkan uji argumen&rdquo; pada pemeriksaan yang sama mengirim lagi data teks kasus dan hasil
+              pemeriksaan sebelumnya ke Google, tanpa foto, harga, nomor pesanan, dan tanggal.
+            </li>
+            <li>
+              <strong>Neon</strong> menyimpan database dan foto di wilayah Singapura. <strong>Vercel</strong> menjalankan
+              server situs ini di wilayah Singapura.
             </li>
             <li>Sanggah tidak mengirim apa pun ke Shopee.</li>
           </ul>
@@ -101,6 +131,10 @@ export default function HalamanPrivasi() {
             <li>
               Kasus Anda tidak bisa dibuka lagi setelah 24 jam, dan dihapus permanen paling lambat 48 jam, beserta foto,
               hasil pemeriksaan, keputusan, dan riwayatnya.
+            </li>
+            <li>
+              Catatan sesi (hanya hash kode cookie) dan hitungan kuota tidak memuat isi kasus dan tidak ikut terhapus
+              bersama kasus.
             </li>
             <li>
               Penyedia menyimpan salinan untuk pemulihan. Neon menyimpan riwayat perubahan database untuk pemulihan, dan
@@ -117,8 +151,8 @@ export default function HalamanPrivasi() {
         <Bagian judul="Cara menghapus lebih cepat">
           <p>
             Buka kasus Anda, lalu pilih <strong>Hapus kasus ini sekarang</strong> di bagian bawah Ruang sidang. Kasus,
-            foto, hasil pemeriksaan, dan riwayatnya langsung dihapus. Selama pemeriksaan AI berjalan, tunggu sampai
-            selesai dulu. Kasus contoh adalah data simulasi dan tidak bisa dihapus.
+            foto, hasil pemeriksaan, dan riwayatnya langsung dihapus dari Sanggah. Selama pemeriksaan AI berjalan, tunggu
+            sampai selesai dulu. Kasus contoh adalah data simulasi dan tidak bisa dihapus.
           </p>
           <p>
             <Link href="/kasus" className="underline">

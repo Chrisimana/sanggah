@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Alat lokal di luar proyek (diabaikan Git), bukan kode Sanggah. Isinya tidak diubah.
+    ".github/modernize/**",
   ]),
 ]);
 

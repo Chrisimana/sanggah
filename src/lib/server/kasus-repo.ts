@@ -28,6 +28,7 @@ import { argumenKeputusan, keadaanKeputusan, keKeputusan, syaratPemeriksaanTerli
 import { hitungStatusKasus } from "@/lib/keputusan";
 import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
+import { batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
 import { susunCatatanRiwayat } from "@/lib/riwayat";
 
 /**
@@ -233,6 +234,7 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
     status,
     kedaluwarsaPada: iso(k.kedaluwarsaPada),
     slotFotoTersisa: k.contoh ? 0 : Math.max(0, MAKS_FOTO - (slot[0]?.n ?? 0)),
+    batasPeriksaHarian: batasPemeriksaanDariEnv(process.env).perSesi,
     klaimSeller: k.klaimSeller,
     fotoTerkunci: k.contoh || !!adaAi,
   };

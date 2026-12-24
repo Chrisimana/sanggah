@@ -186,7 +186,7 @@ describe("label kasus dan teks persetujuan", () => {
   it("teks persetujuan sesuai keputusan pemilik", () => {
     assert.equal(
       TEKS_PERSETUJUAN_AI,
-      "Foto dan isi kasus dikirim ke layanan AI Google dan dapat dipakai untuk mengembangkan produk mereka. Jangan sertakan data pribadi pembeli.",
+      "Foto yang sudah ditutup dan isi kasus, kecuali nomor pesanan dan tanggal, dikirim ke layanan AI Google dan dapat dipakai untuk mengembangkan produk mereka. Jangan sertakan data pribadi pembeli.",
     );
   });
   it("pernyataan data dan catatan foto resi", () => {

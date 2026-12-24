@@ -3,6 +3,15 @@
 @import "shadcn/tailwind.css";
 
 /*
+  Varian layar untuk dialog alat penutup foto. Saling melengkapi supaya kelas ponsel dan desktop tidak bertabrakan:
+  ringkas = layar sempit atau pendek (ponsel tegak dan miring), lapang = selebihnya, mendatar = ponsel miring.
+*/
+/* not (lapang): koma tidak dipakai karena Tailwind membacanya sebagai daftar selektor. */
+@custom-variant ringkas (@media not all and (min-width: 40rem) and (min-height: 32rem));
+@custom-variant lapang (@media (width >= 40rem) and (height >= 32rem));
+@custom-variant mendatar (@media (orientation: landscape) and (height < 32rem));
+
+/*
   TOKEN DESAIN SANGGAH — satu-satunya tempat warna, font, jarak, dan sudut.
   Arah: meja pemeriksaan bukti. Lembar berkas di atas alas meja,
   penanda bukti kuning (B1, B2, ...) menjadi satu-satunya elemen mencolok.

@@ -358,8 +358,9 @@ export function FormulirKasus({ sisaKuota }: { sisaKuota: number }) {
             {sedang ? "" : hasil && !hasil.ok ? hasil.pesan : ""}
           </p>
           <p className="text-kecil text-tinta-lembut">
-            Foto bukti ditambahkan setelah kasus tersimpan. Nomor telepon dan email di teks disamarkan saat disimpan. Kasus
-            tidak bisa dibuka lagi setelah 24 jam.{" "}
+            Foto bukti ditambahkan setelah kasus tersimpan. Nomor telepon dan email di teks dan chat diganti [disamarkan]
+            sebelum masuk database; nomor pesanan tidak diubah. Kasus tidak bisa dibuka lagi setelah 24 jam dan dihapus paling
+            lambat 48 jam.{" "}
             <Link href="/privasi" className="underline underline-offset-2">
               Apa yang disimpan dan dikirim
             </Link>

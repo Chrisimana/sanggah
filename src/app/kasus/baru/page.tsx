@@ -36,7 +36,7 @@ export default async function HalamanKasusBaru({ searchParams }: PageProps<"/kas
     <div className="mx-auto max-w-[64rem] px-[var(--spacing-halaman)] py-8">
       <h1 className="text-judul">Kasus baru</h1>
       <p className="mt-2 max-w-[var(--container-baca)] text-tinta-lembut">
-        Isi data pesanan, lalu tambahkan foto bukti. Kasus dan fotonya tersimpan selama 24 jam lalu kedaluwarsa. Setelah foto
+        Isi data pesanan, lalu tambahkan foto bukti. Kasus dan fotonya bisa dibuka selama 24 jam, lalu dihapus paling lambat 48 jam. Setelah foto
         terunggah, Anda bisa meminta agen AI memeriksa bukti di ruang sidang.
       </p>
       <p className="mt-2 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
