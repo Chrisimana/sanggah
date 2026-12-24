@@ -33,7 +33,16 @@ const banding = (jenis: PerbandinganFoto["jenis"], hasil: PerbandinganFoto["hasi
   ...(selisih !== undefined ? { selisih_pesanan: selisih } : {}),
 });
 
-function pengamatan(o: { tutup?: "terlihat" | "tempatnya_terlihat_kosong" | "tidak_dapat_dipastikan"; kualitasB2?: string; kondisi?: unknown[]; jumlah?: unknown[] } = {}) {
+function pengamatan(
+  o: {
+    tutup?: "terlihat" | "tempatnya_terlihat_kosong" | "tidak_dapat_dipastikan";
+    kualitasB2?: string;
+    kondisi?: unknown[];
+    jumlah?: unknown[];
+    identitas?: unknown[];
+    perbedaan_barang?: unknown[];
+  } = {},
+) {
   const tutup = o.tutup ?? "tempatnya_terlihat_kosong";
   return {
     foto: [
@@ -50,6 +59,8 @@ function pengamatan(o: { tutup?: "terlihat" | "tempatnya_terlihat_kosong" | "tid
     ],
     jumlah: o.jumlah ?? [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "B2", jumlah_dapat_dihitung: true, jumlah_awal: 1, jumlah_retur: 1, keterangan: "-" }],
     kondisi: o.kondisi ?? [{ bagian: "Badan botol", bukti_retur: "B2", status: "terlihat_sama", keterangan: "utuh" }],
+    identitas: o.identitas ?? [{ bukti_awal: "B1", bukti_retur: "B2", status: "barang_sama", ciri_awal: "botol hitam", ciri_retur: "botol hitam" }],
+    perbedaan_barang: o.perbedaan_barang ?? [],
     foto_tambahan: [{ permintaan: "Foto resi paket retur", terkait: "resi-retur" }],
   };
 }
@@ -251,7 +262,10 @@ describe("validasi pembaca foto", () => {
   it("menolak jawaban flash-lite tahap 3 (bagian tidak terlihat dicatat lagi sebagai perubahan kondisi)", () => {
     const mentah = JSON.parse(readFileSync("uji-ai/2026-12-22_tahap3_hasil-mentah.json", "utf8"));
     const salah = mentah.percobaan.find((p: { model: string; uji: string }) => p.model === "gemini-3.5-flash-lite" && p.uji === "uji2");
-    const v = validasiHasilFoto({ teks: salah.teks_mentah }, { kategori: "tidak-lengkap", foto: FOTO });
+    // Jawaban tahap 3 dibuat sebelum ada penilaian identitas (7E): bidang identitas ditambahkan kosong agar aturan
+    // kondisi tetap diuji.
+    const teks = JSON.stringify({ ...JSON.parse(salah.teks_mentah), identitas: [], perbedaan_barang: [] });
+    const v = validasiHasilFoto({ teks }, { kategori: "tidak-lengkap", foto: FOTO });
     assert.equal(v.ok, false);
     assert.ok(!v.ok && v.galat.some((g) => g.includes('"Tutup botol" dicatat berubah karena "Gagang tutup"')), JSON.stringify(v));
   });
@@ -287,6 +301,8 @@ describe("validasi pembaca foto", () => {
       pencarian: [],
       jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "-", jumlah_dapat_dihitung: true, jumlah_awal: 2, jumlah_retur: 0, keterangan: "-" }],
       kondisi: [],
+      identitas: [],
+      perbedaan_barang: [],
       foto_tambahan: [],
     };
     const v = validasiHasilFoto({ teks: JSON.stringify(p) }, { kategori: "jumlah-dana-salah", foto: [FOTO[0]], jumlahPesanan: 2 });
@@ -507,6 +523,8 @@ describe("koordinator: aturan foto packing (E1) dan kalimat status (E7)", () => 
       pencarian: [],
       jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "-", jumlah_dapat_dihitung: true, jumlah_awal: 2, jumlah_retur: 0, keterangan: "-" }],
       kondisi: [],
+      identitas: [],
+      perbedaan_barang: [],
       foto_tambahan: [],
     };
     const { klien } = klienStandar({ foto: [p], nilai: [nilai] });

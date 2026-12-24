@@ -12,6 +12,22 @@ import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } 
 export const PESAN_SIBUK = "Layanan AI sedang sibuk, mencoba lagi";
 export const PESAN_MENUNGGU_GILIRAN = "Menunggu giliran";
 export const PESAN_PINDAH_CADANGAN = "Model foto utama sibuk, memakai model cadangan";
+export const PESAN_PINDAH_CADANGAN_KUOTA = "Kuota model foto utama hari ini habis, memakai model cadangan";
+export const PESAN_PINDAH_CADANGAN_GILIRAN = "Giliran model foto utama penuh, memakai model cadangan";
+
+/** Mengapa model cadangan dipakai. Tidak pernah karena jawaban model utama ditolak. */
+export type AlasanCadangan = "sibuk" | "kuota_habis" | "antrean_penuh";
+const PESAN_CADANGAN: Record<AlasanCadangan, string> = {
+  sibuk: PESAN_PINDAH_CADANGAN,
+  kuota_habis: PESAN_PINDAH_CADANGAN_KUOTA,
+  antrean_penuh: PESAN_PINDAH_CADANGAN_GILIRAN,
+};
+/** Keterangan untuk hasil, misalnya "model cadangan, karena model foto utama sedang sibuk". */
+export const KETERANGAN_CADANGAN: Record<AlasanCadangan, string> = {
+  sibuk: "model cadangan, karena model foto utama sedang sibuk",
+  kuota_habis: "model cadangan, karena kuota model foto utama hari ini habis",
+  antrean_penuh: "model cadangan, karena giliran model foto utama penuh",
+};
 
 export type KodeGagal =
   | "kuota_habis"
@@ -117,6 +133,11 @@ export interface PortPanggil {
   sekarang(): number;
   /** Angka acak 0..1 untuk jeda coba ulang. Bawaan Math.random; uji memberi nilai tetap. */
   acak?(): number;
+  /**
+   * Sisa kuota harian model menurut catatan kita (hanya baca). Bila model utama sudah habis dan cadangan aktif,
+   * cadangan langsung dipakai tanpa mencoba model utama.
+   */
+  sisaHarian?(model: string): Promise<number>;
 }
 
 export interface KonteksPanggil {
@@ -133,13 +154,17 @@ export interface KonteksPanggil {
 export type JawabanPanggil = JawabanModel & {
   /** Model yang diminta pada permintaan yang berhasil (model utama atau cadangan). */
   modelDiminta: string;
+  /** Alasan model cadangan dipakai; NULL bila yang menjawab model utama. */
+  alasanCadangan: AlasanCadangan | null;
 };
 
 /**
  * Kirim satu permintaan. opsi.ulangan = permintaan ini sendiri adalah ulangan (perbaikan format atau revisi).
  * Coba ulang karena 429/5xx selalu memakai jatah ulangan model yang bersangkutan; jika jatah habis, galat "sibuk".
  * opsi.modelCadangan (hanya model foto, hanya bila aktif): dipakai SEKALI bila model utama sibuk (429/5xx) atau
- * kuota/gilirannya habis. Tidak pernah dipakai untuk mengulang jawaban yang tidak lolos pemeriksaan.
+ * kuota/gilirannya habis. Bila kuota harian model utama sudah habis menurut catatan (port.sisaHarian), cadangan langsung
+ * dipakai tanpa mencoba model utama. Tidak pernah dipakai untuk mengulang jawaban yang tidak lolos pemeriksaan: jawaban
+ * yang ditolak diperbaiki pemanggil dengan model yang menjawab (lihat koordinator).
  */
 export async function panggilModel(
   ktx: KonteksPanggil,
@@ -152,11 +177,15 @@ export async function panggilModel(
   let ulangan = !!opsi.ulangan;
   let model = permintaan.model;
   let cadangan = opsi.modelCadangan && opsi.modelCadangan !== model ? opsi.modelCadangan : null;
-  const pindahKeCadangan = async () => {
+  let alasanCadangan: AlasanCadangan | null = null;
+  const pindahKeCadangan = async (alasan: AlasanCadangan) => {
     model = cadangan!;
     cadangan = null;
-    await ktx.pesanLangkah(PESAN_PINDAH_CADANGAN);
+    alasanCadangan = alasan;
+    await ktx.pesanLangkah(PESAN_CADANGAN[alasan]);
   };
+  // Kuota harian model utama sudah habis menurut catatan: langsung cadangan, model utama tidak dicoba.
+  if (cadangan && port.sisaHarian && (await port.sisaHarian(model)) < 1) await pindahKeCadangan("kuota_habis");
   for (let coba = 0; ; coba++) {
     if (ulangan ? sisaUlanganPeran(a, peran) <= 0 : a.utama >= a.maksUtama) throw new GalatAgen("batas_panggilan");
     if (sinyal.aborted || ktx.sisaWaktu() < 3_000) throw new GalatAgen("batas_waktu");
@@ -165,7 +194,7 @@ export async function panggilModel(
     } catch (e) {
       // Kuota harian atau giliran per menit model utama habis: pindah ke cadangan tanpa memakai jatah.
       if (cadangan && e instanceof GalatAgen && (e.kode === "kuota_habis" || e.kode === "antrean_penuh")) {
-        await pindahKeCadangan();
+        await pindahKeCadangan(e.kode);
         continue;
       }
       throw e;
@@ -185,7 +214,7 @@ export async function panggilModel(
         token: j.pemakaian,
         ulangan,
       });
-      return { ...j, modelDiminta: model };
+      return { ...j, modelDiminta: model, alasanCadangan };
     } catch (e) {
       const g = e instanceof GalatModel ? e : new GalatModel(null, "jaringan", "galat tidak dikenal");
       await ktx.catatPanggilan({
@@ -203,7 +232,7 @@ export async function panggilModel(
         ulangan = true;
         if (cadangan) {
           // Model utama sibuk: coba sekali dengan model cadangan, tanpa jeda.
-          await pindahKeCadangan();
+          await pindahKeCadangan("sibuk");
           continue;
         }
         const jeda = hitungJeda(coba, port.acak ? port.acak() : Math.random(), cfg, ktx.sisaWaktu());

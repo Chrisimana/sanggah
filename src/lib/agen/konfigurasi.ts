@@ -72,11 +72,22 @@ export const MAKS_PANGGILAN_DB = 12;
 export const MAKS_ULANGAN_DB = 4;
 
 /**
- * Model foto cadangan yang sudah diuji dan disetujui pemilik proyek. KOSONG = cadangan nonaktif, apa pun isi
- * GEMINI_MODEL_FOTO_CADANGAN. Batas untuk "gemini-3.6-flash" sudah disiapkan (5 per menit, 18 per hari);
- * tambahkan namanya ke sini hanya setelah uji pembacaan foto dan persetujuan pemilik.
+ * Model foto cadangan yang sudah diuji dan disetujui pemilik proyek. Cadangan aktif hanya bila
+ * GEMINI_MODEL_FOTO_CADANGAN berisi salah satu nama ini. gemini-3.6-flash (5 per menit, 18 per hari) disetujui pemilik
+ * pada 2026-12-24 setelah uji pembacaan foto 10 kasus LULUS (uji-ai/2026-12-24_cadangan-3.6-flash_hasil/).
+ * Nama lain hanya boleh ditambahkan setelah diuji dan disetujui pemilik.
  */
-export const MODEL_FOTO_CADANGAN_DISETUJUI: ReadonlySet<string> = new Set<string>();
+export const MODEL_FOTO_CADANGAN_DISETUJUI: ReadonlySet<string> = new Set<string>(["gemini-3.6-flash"]);
+
+/**
+ * Apakah model foto yang tersimpan di hasil adalah model cadangan: namanya ada di daftar yang disetujui dan bukan model
+ * foto utama. Awalan "tiruan-" (mode tiruan) diabaikan.
+ */
+export function adalahModelCadangan(modelFoto: string | null, env: Record<string, string | undefined> = process.env): boolean {
+  if (!modelFoto) return false;
+  const nama = modelFoto.replace(/^tiruan-/, "");
+  return MODEL_FOTO_CADANGAN_DISETUJUI.has(nama) && nama !== (env.GEMINI_MODEL_FOTO || "gemini-4-hydrogen");
+}
 
 export function modelCadanganAktif(
   nilai: string | undefined,

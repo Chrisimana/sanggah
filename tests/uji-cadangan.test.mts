@@ -13,6 +13,7 @@ import {
   nilai,
   susunLaporan,
   SYARAT_LULUS,
+  UJI_ULANG,
   type HasilKasus,
 } from "../scripts/uji-cadangan/inti";
 import { muatKasusCadangan, SHA_KASUS } from "../scripts/uji-cadangan/muat-kasus";
@@ -34,11 +35,11 @@ describe("uji model cadangan: ketentuan beku", () => {
     assert.match(hashBeku(), /^[0-9a-f]{64}$/);
     assert.equal(hashBeku(), hashBeku());
   });
-  it("10 kasus dimuat dari berkas yang sha256-nya sama; model cadangan di aplikasi tetap nonaktif", () => {
+  it("10 kasus dimuat dari berkas yang sha256-nya sama; hanya gemini-3.6-flash yang disetujui sebagai cadangan", () => {
     assert.deepEqual(muat.galat, []);
     assert.equal(muat.sha256, SHA_KASUS);
     assert.equal(muat.kasus.length, 10);
-    assert.equal(MODEL_FOTO_CADANGAN_DISETUJUI.size, 0);
+    assert.deepEqual([...MODEL_FOTO_CADANGAN_DISETUJUI], ["gemini-3.6-flash"]);
   });
 });
 
@@ -150,6 +151,53 @@ describe("uji model cadangan: skrip", () => {
   it("tidak membuat kasus dan tidak menulis hasil ke database; berkas hasil tidak pernah ditimpa", () => {
     assert.doesNotMatch(src, /insert\(|\.update\(|INSERT INTO|kasus-repo|aksi-kasus|ambilDb/);
     assert.equal((src.match(/flag: "wx"/g) ?? []).length, 4);
-    assert.match(src, /Berhenti: model cadangan harus tetap nonaktif/);
+  });
+});
+
+describe("uji model cadangan: bacaan tersimpan dan uji ulang (7E)", () => {
+  it("hasil menyimpan bacaan per foto, pencarian tiap bagian, dan identitas barang; jawaban tidak sah disimpan mentah", async () => {
+    const t = buatKlienTiruanCadangan(muat.kasus);
+    const r = await jalankanUji({ kasus: muat.kasus, klien: t, jatah: jatahBebas, saatKasus: t.pilihKasus, ...tanpaTidur });
+    const per = Object.fromEntries(r.hasil.map((h) => [h.kode, h]));
+    assert.ok(per.K01.bacaan && per.K01.bacaan.foto.length > 0 && per.K01.bacaan.pencarian.length > 0);
+    assert.ok(per.K01.bacaan!.identitas.length > 0);
+    assert.equal(per.K08.identitas?.hasil, "berbeda");
+    assert.equal(per.K08.arah, "mendukung");
+    assert.equal(per.K05.jawabanMentah, "bukan json");
+    const laporan = susunLaporan(nilai(r.hasil, muat.kunci, r.permintaan), { mode: "tiruan", hashBeku: "h", hashKasus: SHA_KASUS, mulai: "m", berhenti: null });
+    assert.match(laporan, /## Bacaan per kasus/);
+    assert.match(laporan, /Pencarian tiap bagian di foto retur:/);
+    assert.match(laporan, /Identitas dihitung kode: barang berbeda/);
+  });
+  it("teks log kasus terakhir: ulangan tidak dijalankan karena batas permintaan, bukan demi kasus berikutnya", async () => {
+    const log: string[] = [];
+    const sibuk: KlienModel = { kirim: async () => { throw new GalatModel(503, "api", "sibuk"); } };
+    await jalankanUji({ kasus: muat.kasus, klien: sibuk, jatah: jatahBebas, catat: (x) => log.push(x), ...tanpaTidur });
+    const k10 = log.filter((x) => x.startsWith("K10:"));
+    assert.ok(k10.some((x) => /tidak dijalankan karena batas 14 permintaan sudah tercapai/.test(x)), k10.join(" | "));
+    assert.ok(!k10.some((x) => /kasus berikutnya/.test(x)));
+    assert.ok(log.some((x) => /^K05: ulangan teknis dilewati agar 5 kasus berikutnya/.test(x)), log.join(" | "));
+  });
+  it("uji ulang: K08 lalu K03, maks 4 permintaan, sha256 beku dan berkas terpisah dari uji 10 kasus", async () => {
+    assert.deepEqual([...UJI_ULANG.kasus], ["K08", "K03"]);
+    assert.equal(UJI_ULANG.maksPermintaan, 4);
+    assert.notEqual(hashBeku("ulang"), hashBeku("penuh"));
+    assert.notEqual(UJI_ULANG.berkasBeku, "uji-ai/2026-12-24_cadangan-3.6-flash_instruksi.md");
+    assert.match(UJI_ULANG.folderHasil, /uji-ulang_hasil$/);
+    const kasus = UJI_ULANG.kasus.map((k) => muat.kasus.find((x) => x.kode === k)!);
+    const sibuk: KlienModel = { kirim: async () => { throw new GalatModel(503, "api", "sibuk"); } };
+    const r = await jalankanUji({ kasus, klien: sibuk, jatah: jatahBebas, maksPermintaan: 4, ...tanpaTidur });
+    assert.equal(r.permintaan, 4);
+    assert.deepEqual(r.hasil.map((h) => h.permintaan), [2, 2]);
+    const laporan = susunLaporan(nilai(r.hasil, muat.kunci, r.permintaan), { mode: "asli", hashBeku: "h", hashKasus: SHA_KASUS, mulai: "m", berhenti: null, varian: "ulang" });
+    assert.match(laporan, /^# Uji ulang setelah perbaikan/);
+    assert.match(laporan, /diperbaiki SETELAH melihat hasil K08/);
+    assert.doesNotMatch(laporan, /Kesimpulan: (LULUS|TIDAK LULUS)/);
+  });
+  it("hasil uji 10 kasus yang lama tidak berubah", () => {
+    const h = JSON.parse(readFileSync("uji-ai/2026-12-24_cadangan-3.6-flash_hasil/hasil.json", "utf8"));
+    assert.equal(h.penilaian.lulus, true);
+    assert.equal(h.penilaian.benar, 8);
+    assert.equal(h.hashBeku, "2bd65092598bfadad44dd824a6a999371f5a6cec496a71822095768ea1813b13");
   });
 });

@@ -175,6 +175,15 @@ export interface TemuanFoto {
 }
 
 /** Perbandingan foto awal dan foto retur (atau jumlah pesanan). Hasil dihitung kode. */
+/** Identitas barang: barang di foto retur sama dengan barang di foto awal, berbeda, atau belum pasti. */
+export interface IdentitasBarangTampil {
+  hasil: "sama" | "berbeda" | "tidak_pasti";
+  /** Kalimat bahasa biasa, disusun kode. */
+  keterangan: string;
+  /** Perbedaan yang tidak dihitung sebagai tanda barang berbeda (cahaya, sudut foto, bagian terlepas, ...). */
+  diabaikan: string[];
+}
+
 export interface PerbandinganFotoTampil {
   jenis: "kelengkapan" | "jumlah" | "kondisi";
   hal: string;
@@ -203,6 +212,10 @@ export interface Pemeriksaan {
   modelFoto: string | null;
   temuanFoto: TemuanFoto[];
   perbandingan: PerbandinganFotoTampil[];
+  /** Hanya hasil AI yang menilai identitas barang; NULL untuk hasil lama dan simulasi. */
+  identitas?: IdentitasBarangTampil | null;
+  /** Foto dibaca model cadangan (bukan model foto utama). */
+  modelFotoCadangan?: boolean;
   fotoTambahan: { permintaan: string; terkait: string }[];
   /** Pembela dan Penguji (hanya AI). "belum" untuk hasil simulasi dan hasil AI sebelum tahap 4. */
   statusArgumen: "belum" | "berjalan" | "selesai" | "gagal";

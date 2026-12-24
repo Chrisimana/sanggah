@@ -20,6 +20,9 @@ import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } 
  *   [tiruan:penguji-gagal]       baru seperti sibuk-setelah-foto. lanjutan: Pembela berhasil, Penguji dijawab 503.
  *                               argumen: berhasil (Pembela tidak dipanggil lagi karena hasilnya tersimpan).
  *   [tiruan:sibuk]               semua permintaan dijawab 503.
+ *   [tiruan:barang-berbeda]      semua berhasil; pembaca foto menilai barang di foto retur berbeda (warna).
+ *   [tiruan:cadangan]            permintaan foto pertama dijawab 503, jadi model foto cadangan (bila aktif) yang
+ *                               membaca foto; sisanya berhasil.
  *   tanpa penanda                semua permintaan berhasil.
  */
 
@@ -34,6 +37,8 @@ export const SKENARIO_TIRUAN = [
   "pembela-gagal",
   "penguji-gagal",
   "sibuk",
+  "barang-berbeda",
+  "cadangan",
 ] as const;
 export type SkenarioTiruan = "berhasil" | (typeof SKENARIO_TIRUAN)[number];
 export type PekerjaanTiruan = "baru" | "lanjutan" | "argumen";
@@ -50,7 +55,7 @@ export function aksiTiruan(
   peran: "agen" | "foto" | "pembela" | "penguji",
   fotoSudahDibaca: boolean,
 ): "jawab" | "sibuk" | "tidak_sah" {
-  if (skenario === "berhasil") return "jawab";
+  if (skenario === "berhasil" || skenario === "barang-berbeda" || skenario === "cadangan") return "jawab";
   if (skenario === "sibuk") return "sibuk";
   if (pekerjaan === "baru") return fotoSudahDibaca ? "sibuk" : "jawab";
   if (pekerjaan === "lanjutan") {
@@ -95,13 +100,17 @@ function jawabTeks(model: string, isi: unknown): JawabanModel {
   };
 }
 
-/** Pengamatan foto tiruan yang lolos validasi: badan barang terlihat, tutup tidak dapat dipastikan (bagian atas terpotong). */
-export function pengamatanTiruan(d: DataTiruan) {
+/**
+ * Pengamatan foto tiruan yang lolos validasi: badan barang terlihat, tutup tidak dapat dipastikan (bagian atas
+ * terpotong). Identitas: barang yang sama (beda cahaya dicatat, tidak dihitung), atau barang berbeda (warna).
+ */
+export function pengamatanTiruan(d: DataTiruan, opsi: { identitas?: "sama" | "berbeda" } = {}) {
   const baca = d.bukti.filter((b) => b.bisaDibaca);
   const awal = baca.find((b) => b.jenis === "packing") ?? baca.find((b) => JENIS_FOTO_AWAL.has(b.jenis));
   const retur = baca.filter((b) => JENIS_FOTO_RETUR.has(b.jenis));
   const B = (n: number) => `B${n}`;
   const bagian = awal && retur.length ? ["Badan barang", "Tutup"] : [];
+  const beda = opsi.identitas === "berbeda";
   return {
     foto: baca.map((b) => ({
       bukti: B(b.nomor),
@@ -125,6 +134,22 @@ export function pengamatanTiruan(d: DataTiruan) {
         ]
       : [],
     kondisi: awal ? retur.map((r) => ({ bagian: "Badan barang", bukti_retur: B(r.nomor), status: "terlihat_sama", keterangan: "utuh" })) : [],
+    identitas:
+      awal && retur.length
+        ? retur.map((r) => ({
+            bukti_awal: B(awal.nomor),
+            bukti_retur: B(r.nomor),
+            status: beda ? "barang_berbeda" : "barang_sama",
+            ciri_awal: "Badan barang bening dengan tutup krem.",
+            ciri_retur: beda ? "Badan barang cokelat dengan tutup hitam." : "Badan barang bening, bentuk dan ukuran sama.",
+          }))
+        : [],
+    perbedaan_barang:
+      awal && retur.length
+        ? beda
+          ? [{ bukti_retur: B(retur[0].nomor), jenis: "warna", di_foto_awal: "badan bening", di_foto_retur: "badan cokelat" }]
+          : [{ bukti_retur: B(retur[0].nomor), jenis: "cahaya", di_foto_awal: "terang", di_foto_retur: "lebih gelap" }]
+        : [],
     foto_tambahan: [],
   };
 }
@@ -163,6 +188,7 @@ export function buatKlienTiruan(
   const pekerjaan: PekerjaanTiruan = opsi.pekerjaan ?? (data ? "baru" : "argumen");
   const jeda = opsi.jedaMs ?? 1_500;
   let fotoSudahDibaca = false;
+  let fotoDicoba = 0;
   return {
     async kirim(p: PermintaanModel, sinyal?: AbortSignal) {
       try {
@@ -178,6 +204,8 @@ export function buatKlienTiruan(
           : p.config.responseJsonSchema
             ? "foto"
             : "agen";
+      // Skenario cadangan: permintaan foto pertama (model utama) sibuk; pemanggil lalu memakai model cadangan.
+      if (skenario === "cadangan" && peran === "foto" && fotoDicoba++ === 0) throw new GalatModel(503, "api", "tiruan sibuk");
       const aksi = aksiTiruan(skenario, pekerjaan, peran, fotoSudahDibaca);
       if (aksi === "sibuk") throw new GalatModel(503, "api", "tiruan sibuk");
       if (aksi === "tidak_sah") return jawabTeks(p.model, { tiruan: "jawaban tidak sah" });
@@ -190,7 +218,7 @@ export function buatKlienTiruan(
       if (p.config.responseJsonSchema) {
         if (!data) throw new GalatModel(400, "api", "tiruan tanpa data");
         fotoSudahDibaca = true;
-        return jawabTeks(p.model, pengamatanTiruan(data));
+        return jawabTeks(p.model, pengamatanTiruan(data, { identitas: skenario === "barang-berbeda" ? "berbeda" : "sama" }));
       }
       const boleh = p.config.toolConfig?.functionCallingConfig?.allowedFunctionNames ?? [];
       if (boleh.includes("ambil_pesanan")) {

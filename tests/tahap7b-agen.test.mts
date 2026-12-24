@@ -60,6 +60,8 @@ function pengamatanDuaRetur(tutup: Baris[]): PengamatanFoto {
     pencarian: [cari("Badan botol", "B2", "terlihat", "badan botol"), cari("Badan botol", "B3", "terlihat", "badan botol"), ...tutup],
     jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "B2", jumlah_dapat_dihitung: true, jumlah_awal: 1, jumlah_retur: 1, keterangan: "-" }],
     kondisi: [{ bagian: "Badan botol", bukti_retur: "B2", status: "terlihat_sama", keterangan: "utuh" }],
+    identitas: [{ bukti_awal: "B1", bukti_retur: "B2", status: "barang_sama", ciri_awal: "botol hitam", ciri_retur: "botol hitam" }, { bukti_awal: "B1", bukti_retur: "B3", status: "barang_sama", ciri_awal: "botol hitam", ciri_retur: "botol hitam" }],
+    perbedaan_barang: [],
     foto_tambahan: [],
   };
 }
@@ -267,24 +269,26 @@ describe("7B 2.6: jeda coba ulang makin lama, acak, dan di dalam batas waktu", (
 
 // ---------- 2.7 Model cadangan ----------
 
-describe("7B 2.7: model foto cadangan nonaktif sampai disetujui", () => {
+describe("7B 2.7 (diperbarui 7E): model foto cadangan hanya aktif bila disetujui", () => {
   it("batas gemini-3.6-flash disiapkan: 5 per menit, 18 per hari", () => {
     assert.equal(BATAS_HARIAN_MODEL["gemini-3.6-flash"], 18);
     assert.equal(BATAS_MENIT_MODEL["gemini-3.6-flash"], 5);
   });
-  it("daftar persetujuan kosong: GEMINI_MODEL_FOTO_CADANGAN diisi pun cadangan tetap nonaktif", () => {
-    assert.equal(MODEL_FOTO_CADANGAN_DISETUJUI.size, 0);
-    assert.equal(konfigurasiDariEnv({ GEMINI_MODEL_FOTO_CADANGAN: "gemini-3.6-flash" }).modelFotoCadangan, null);
+  it("hanya gemini-3.6-flash yang disetujui (7E); nama lain di GEMINI_MODEL_FOTO_CADANGAN tetap nonaktif", () => {
+    assert.deepEqual([...MODEL_FOTO_CADANGAN_DISETUJUI], ["gemini-3.6-flash"]);
+    assert.equal(konfigurasiDariEnv({ GEMINI_MODEL_FOTO_CADANGAN: "gemini-3.6-flash" }).modelFotoCadangan, "gemini-3.6-flash");
+    assert.equal(konfigurasiDariEnv({ GEMINI_MODEL_FOTO_CADANGAN: "gemini-lain" }).modelFotoCadangan, null);
+    assert.equal(konfigurasiDariEnv({}).modelFotoCadangan, null);
     assert.equal(modelCadanganAktif("gemini-3.6-flash", new Set(["gemini-3.6-flash"])), "gemini-3.6-flash");
     assert.equal(modelCadanganAktif("  ", new Set(["gemini-3.6-flash"])), null);
   });
-  it("nonaktif: model foto utama sibuk, cadangan tidak pernah diminta", async () => {
+  it("nonaktif (nama belum disetujui): model foto utama sibuk, cadangan tidak pernah diminta", async () => {
     const diminta: string[] = [];
     const { klien } = klienKoordinator({ foto: () => { throw new GalatModel(503, "api", "x"); }, catat: diminta });
-    const t = portTiruan(klien, { cadanganEnv: "gemini-3.6-flash" });
+    const t = portTiruan(klien, { cadanganEnv: "gemini-lain" });
     await assert.rejects(jalankanKoordinator(dataKasus(), t.port), (e) => e instanceof GalatAgen && e.kode === "sibuk");
-    assert.ok(!diminta.includes("gemini-3.6-flash"), diminta.join(","));
-    assert.ok(!t.jatah.includes("gemini-3.6-flash"));
+    assert.ok(!diminta.includes("gemini-lain"), diminta.join(","));
+    assert.ok(!t.jatah.includes("gemini-lain"));
   });
   it("aktif (disuntikkan): utama sibuk, pindah ke cadangan; model yang dipakai tercatat di hasil", async () => {
     const diminta: string[] = [];
@@ -531,6 +535,8 @@ function pengamatanSatuRetur(): PengamatanFoto {
     pencarian: [cari("Tutup botol", "B2", "tempatnya_terlihat_kosong", "mulut botol terbuka")],
     jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "B2", jumlah_dapat_dihitung: true, jumlah_awal: 1, jumlah_retur: 1, keterangan: "-" }],
     kondisi: [],
+    identitas: [{ bukti_awal: "B1", bukti_retur: "B2", status: "barang_sama", ciri_awal: "botol hitam", ciri_retur: "botol hitam" }],
+    perbedaan_barang: [],
     foto_tambahan: [],
   };
 }

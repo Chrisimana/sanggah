@@ -1,7 +1,12 @@
 /**
  * Inti uji pembacaan foto model cadangan gemini-3.6-flash (tanpa jaringan dan tanpa database; dipakai jalankan.mts
- * dan tes). Pembaca foto versi aplikasi sekarang (7B): instruksi, skema, susunPermintaanFoto, validasiHasilFoto,
- * hitungArah. Satu permintaan per kasus; hanya gangguan teknis yang boleh diulang, satu kali per kasus.
+ * dan tes). Pembaca foto versi aplikasi sekarang: instruksi, skema, susunPermintaanFoto, validasiHasilFoto,
+ * hitungIdentitas, dan hitungArah. Satu permintaan per kasus; hanya gangguan teknis yang boleh diulang, satu kali per
+ * kasus. hasil.json menyimpan bacaan lengkap (per foto, pencarian tiap bagian, identitas barang) agar jawaban salah
+ * bisa ditelusuri.
+ *
+ * Varian "uji ulang setelah perbaikan" (7E): K08 lalu K03, maks 4 permintaan, dibekukan dan disimpan terpisah karena
+ * aturannya diperbaiki setelah melihat hasil K08. Uji ulang tidak menilai ulang syarat lulus uji 10 kasus.
  *
  * KUNCI JAWABAN TIDAK PERNAH IKUT KE MODEL: permintaan disusun hanya dari kategori, fokus tetap, dan foto masukan.
  * Kunci hanya dibaca penilai (nilaiKasus) setelah arah dihitung kode.
@@ -17,6 +22,8 @@ import {
   susunPermintaanFoto,
   validasiHasilFoto,
   type FotoMasukan,
+  type IdentitasBarang,
+  type PengamatanFoto,
 } from "../../src/lib/agen/periksa-foto";
 import type { ArahTemuan, KategoriRetur } from "../../src/lib/types";
 
@@ -51,9 +58,20 @@ export const TEKS_SYARAT_LULUS = [
   `c. gagal teknis paling banyak ${SYARAT_LULUS.maksGagalTeknis}.`,
 ];
 
+/** Uji ulang setelah perbaikan (7E): kasus dan urutannya, batas permintaan, dan berkas terpisah. */
+export const UJI_ULANG = {
+  judul: "uji ulang setelah perbaikan",
+  kasus: ["K08", "K03"],
+  maksPermintaan: 4,
+  berkasBeku: "uji-ai/2026-12-24_cadangan-3.6-flash_uji-ulang_instruksi.md",
+  folderHasil: "uji-ai/2026-12-24_cadangan-3.6-flash_uji-ulang_hasil",
+} as const;
+
+export type Varian = "penuh" | "ulang";
+
 /** Bahan yang dibekukan. Mengubah salah satunya mengubah sha256 dan membuat --asli menolak berjalan. */
-export function bahanBeku() {
-  return {
+export function bahanBeku(varian: Varian = "penuh") {
+  const dasar = {
     model: MODEL_UJI,
     instruksi: INSTRUKSI_PEMBACA_FOTO,
     skema: skemaJsonPengamatanFoto(),
@@ -63,9 +81,12 @@ export function bahanBeku() {
     maksUlangTeknisPerKasus: MAKS_ULANG_TEKNIS_PER_KASUS,
     syaratLulus: SYARAT_LULUS,
   };
+  return varian === "penuh"
+    ? dasar
+    : { ...dasar, judul: UJI_ULANG.judul, kasus: UJI_ULANG.kasus, maksPermintaan: UJI_ULANG.maksPermintaan };
 }
 export const sha256 = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex");
-export const hashBeku = () => sha256(JSON.stringify(bahanBeku()));
+export const hashBeku = (varian: Varian = "penuh") => sha256(JSON.stringify(bahanBeku(varian)));
 export const hashInstruksi = () => sha256(INSTRUKSI_PEMBACA_FOTO);
 
 // ---------- Kasus ----------
@@ -94,6 +115,12 @@ export interface HasilKasus {
   /** Kode galat teknis atau validasi, tanpa isi jawaban panjang. */
   kode_galat: string | null;
   perbandingan: { jenis: string; hal: string; hasil: string }[];
+  /** Bacaan lengkap model yang lolos validasi: per foto, pencarian tiap bagian, jumlah, kondisi, identitas. */
+  bacaan?: PengamatanFoto | null;
+  /** Identitas barang yang dihitung kode dari bacaan. */
+  identitas?: IdentitasBarang | null;
+  /** Jawaban mentah bila tidak lolos validasi (dipotong 20.000 karakter), untuk penelusuran. */
+  jawabanMentah?: string | null;
 }
 
 export interface PenilaianKasus extends HasilKasus {
@@ -129,6 +156,8 @@ export interface OpsiUji {
   catat?: (t: string) => void;
   /** Dipanggil sebelum setiap kasus (hanya untuk klien tiruan dan log; tidak ikut ke permintaan model). */
   saatKasus?: (kode: string) => void;
+  /** Batas permintaan putaran ini (bawaan MAKS_PERMINTAAN; uji ulang 4). */
+  maksPermintaan?: number;
 }
 
 function teknis(e: unknown): string | null {
@@ -142,11 +171,11 @@ function teknis(e: unknown): string | null {
 }
 
 /** Penjaga model dan batas permintaan: dipasang di depan klien sungguhan. */
-export function klienTerjaga(klien: KlienModel, hitung: { n: number }): KlienModel {
+export function klienTerjaga(klien: KlienModel, hitung: { n: number }, maks: number = MAKS_PERMINTAAN): KlienModel {
   return {
     async kirim(p, sinyal) {
       if (p.model !== MODEL_UJI || MODEL_DILARANG.includes(p.model)) throw new Error(`Model ${p.model} tidak boleh dipanggil skrip ini.`);
-      if (hitung.n >= MAKS_PERMINTAAN) throw new Error(`Batas ${MAKS_PERMINTAAN} permintaan tercapai.`);
+      if (hitung.n >= maks) throw new Error(`Batas ${maks} permintaan tercapai.`);
       hitung.n++;
       return klien.kirim(p, sinyal);
     },
@@ -164,7 +193,8 @@ export async function jalankanUji(o: OpsiUji): Promise<{ hasil: HasilKasus[]; pe
   const sekarang = o.sekarang ?? Date.now;
   const catat = o.catat ?? (() => {});
   const hitung = { n: 0 };
-  const klien = klienTerjaga(o.klien, hitung);
+  const maks = o.maksPermintaan ?? MAKS_PERMINTAAN;
+  const klien = klienTerjaga(o.klien, hitung, maks);
   const hasil: HasilKasus[] = [];
   let berhenti: string | null = null;
 
@@ -184,11 +214,15 @@ export async function jalankanUji(o: OpsiUji): Promise<{ hasil: HasilKasus[]; pe
     let galatTeknis: string | null = null;
     for (let coba = 0; coba <= MAKS_ULANG_TEKNIS_PER_KASUS; coba++) {
       const sisaKasus = o.kasus.length - i - 1;
-      if (coba > 0 && hitung.n + sisaKasus >= MAKS_PERMINTAAN) {
-        catat(`${k.kode}: ulangan teknis dilewati agar setiap kasus tetap mendapat satu permintaan.`);
+      if (coba > 0 && hitung.n + sisaKasus >= maks) {
+        catat(
+          hitung.n >= maks
+            ? `${k.kode}: ulangan teknis tidak dijalankan karena batas ${maks} permintaan sudah tercapai.`
+            : `${k.kode}: ulangan teknis dilewati agar ${sisaKasus} kasus berikutnya tetap mendapat satu permintaan (batas ${maks}).`,
+        );
         break;
       }
-      if (hitung.n >= MAKS_PERMINTAAN) {
+      if (hitung.n >= maks) {
         berhenti = "batas_permintaan";
         break;
       }
@@ -221,17 +255,32 @@ export async function jalankanUji(o: OpsiUji): Promise<{ hasil: HasilKasus[]; pe
     const v = validasiHasilFoto(jawaban, { kategori: k.kategori, foto: k.foto, jumlahPesanan: k.jumlah });
     const dasar = { kode: k.kode, permintaan: dipakai, durasiMs, modelDipakai: jawaban.modelDipakai || null };
     if (!v.ok) {
-      hasil.push({ ...dasar, status: "tidak_sah", arah: null, kode_galat: ringkasGalat(v.kode).slice(0, 300), perbandingan: [] });
+      hasil.push({
+        ...dasar,
+        status: "tidak_sah",
+        arah: null,
+        kode_galat: ringkasGalat(v.kode).slice(0, 300),
+        perbandingan: [],
+        jawabanMentah: (jawaban.teks ?? "").slice(0, 20_000),
+      });
       continue;
     }
     // Sama dengan aplikasi: foto sah yang tidak ikut dibaca menghentikan pemeriksaan.
     const belum = k.foto.filter((f) => !v.data.pengamatan.foto.some((x) => x.bukti === `B${f.nomor}`)).map((f) => `B${f.nomor}`);
     const perbandingan = v.data.perbandingan.map((c) => ({ jenis: c.jenis, hal: c.hal, hasil: c.hasil }));
+    const bacaan = { bacaan: v.data.pengamatan, identitas: v.data.identitas };
     if (belum.length) {
-      hasil.push({ ...dasar, status: "foto_tidak_lengkap", arah: null, kode_galat: `belum_dibaca:${belum.join(",")}`, perbandingan });
+      hasil.push({ ...dasar, status: "foto_tidak_lengkap", arah: null, kode_galat: `belum_dibaca:${belum.join(",")}`, perbandingan, ...bacaan });
       continue;
     }
-    hasil.push({ ...dasar, status: "dibaca", arah: hitungArah(k.kategori, v.data.perbandingan), kode_galat: null, perbandingan });
+    hasil.push({
+      ...dasar,
+      status: "dibaca",
+      arah: hitungArah(k.kategori, v.data.perbandingan, v.data.identitas),
+      kode_galat: null,
+      perbandingan,
+      ...bacaan,
+    });
   }
   return { hasil, permintaan: hitung.n, berhenti };
 }
@@ -275,20 +324,62 @@ const LABEL_STATUS: Record<StatusKasus, string> = {
 };
 const LABEL_ARAH: Record<ArahTemuan, string> = { mendukung: "mendukung", bertentangan: "bertentangan", belum_pasti: "belum pasti" };
 
-export function susunLaporan(p: Penilaian, info: { mode: "asli" | "tiruan"; hashBeku: string; hashKasus: string; mulai: string; berhenti: string | null }): string {
+const LABEL_IDENTITAS_HASIL = { sama: "barang yang sama", berbeda: "barang berbeda", tidak_pasti: "belum pasti" } as const;
+
+/** Bacaan lengkap satu kasus dalam bentuk daftar markdown, untuk menelusuri jawaban yang salah. */
+export function teksBacaan(k: HasilKasus): string[] {
+  if (!k.bacaan) {
+    return [`### ${k.kode}`, k.jawabanMentah ? `- Jawaban tidak lolos validasi (${k.kode_galat}). Jawaban mentah ada di hasil.json.` : "- Tidak ada bacaan.", ""];
+  }
+  const b = k.bacaan;
+  return [
+    `### ${k.kode}`,
+    "Per foto:",
+    ...b.foto.map((f) => `- ${f.bukti} (${f.kualitas}). Terlihat: ${f.terlihat} Tidak pasti: ${f.tidak_pasti}`),
+    "Bagian di foto awal:",
+    ...(b.bagian_awal.length ? b.bagian_awal.map((x) => `- ${x.nama} (${x.bukti_awal}): ${x.ciri}`) : ["- tidak ada"]),
+    "Pencarian tiap bagian di foto retur:",
+    ...(b.pencarian.length ? b.pencarian.map((c) => `- ${c.nama} di ${c.bukti_retur}: ${c.status}. Tampak: ${c.yang_tampak} Cek sudut: ${c.cek_sudut}`) : ["- tidak ada"]),
+    "Jumlah:",
+    ...(b.jumlah.length ? b.jumlah.map((j) => `- ${j.barang} ${j.bukti_awal} vs ${j.bukti_retur}: ${j.jumlah_dapat_dihitung ? `${j.jumlah_awal} vs ${j.jumlah_retur}` : "tidak dapat dihitung"}. ${j.keterangan}`) : ["- tidak ada"]),
+    "Kondisi:",
+    ...(b.kondisi.length ? b.kondisi.map((c) => `- ${c.bagian} di ${c.bukti_retur}: ${c.status}. ${c.keterangan}`) : ["- tidak ada"]),
+    "Identitas barang (jawaban model):",
+    ...(b.identitas.length
+      ? b.identitas.map((i) => `- ${i.bukti_awal} vs ${i.bukti_retur}: ${i.status}. Ciri awal: ${i.ciri_awal} Ciri retur: ${i.ciri_retur}`)
+      : ["- tidak ada"]),
+    "Perbedaan barang yang dicatat:",
+    ...(b.perbedaan_barang.length ? b.perbedaan_barang.map((d) => `- ${d.bukti_retur}, ${d.jenis}: awal ${d.di_foto_awal}; retur ${d.di_foto_retur}`) : ["- tidak ada"]),
+    `Identitas dihitung kode: ${k.identitas ? `${LABEL_IDENTITAS_HASIL[k.identitas.hasil]}. ${k.identitas.keterangan}` : "tidak dinilai"}`,
+    "",
+  ];
+}
+
+export function susunLaporan(
+  p: Penilaian,
+  info: { mode: "asli" | "tiruan"; hashBeku: string; hashKasus: string; mulai: string; berhenti: string | null; varian?: Varian },
+): string {
+  const ulang = info.varian === "ulang";
+  const maks = ulang ? UJI_ULANG.maksPermintaan : MAKS_PERMINTAAN;
   const ya = (b: boolean) => (b ? "terpenuhi" : "TIDAK terpenuhi");
   const baris = p.kasus.map(
     (k) =>
       `| ${k.kode} | ${k.arahDiterima.map((a) => LABEL_ARAH[a]).join(" / ")} | ${k.arah ? LABEL_ARAH[k.arah] : "-"} | ${k.benar ? "sesuai" : "tidak sesuai"} | ${LABEL_STATUS[k.status]}${k.kode_galat ? ` (${k.kode_galat})` : ""} | ${(k.durasiMs / 1000).toFixed(1)} s | ${k.permintaan} |`,
   );
   return [
-    `# Uji pembacaan foto model cadangan ${MODEL_UJI}${info.mode === "tiruan" ? " (TIRUAN, bukan hasil model)" : ""}`,
+    ulang
+      ? `# Uji ulang setelah perbaikan: pembacaan foto ${MODEL_UJI} (${UJI_ULANG.kasus.join(", ")})${info.mode === "tiruan" ? " (TIRUAN, bukan hasil model)" : ""}`
+      : `# Uji pembacaan foto model cadangan ${MODEL_UJI}${info.mode === "tiruan" ? " (TIRUAN, bukan hasil model)" : ""}`,
+    "",
+    ulang
+      ? "Aturan pembaca foto (identitas barang) dan aturan arah diperbaiki SETELAH melihat hasil K08 pada uji 10 kasus. Hasil ini disimpan terpisah dan tidak mengubah hasil maupun kesimpulan uji 10 kasus (uji-ai/2026-12-24_cadangan-3.6-flash_hasil/)."
+      : "",
     "",
     `- Mode: ${info.mode === "tiruan" ? "tiruan (jawaban disusun skrip, tanpa Google)" : "asli"}`,
     `- Mulai: ${info.mulai}`,
     `- sha256 beku: \`${info.hashBeku}\``,
     `- sha256 kasus-uji.json: \`${info.hashKasus}\``,
-    `- Permintaan ke ${MODEL_UJI}: ${p.permintaan} dari maksimal ${MAKS_PERMINTAAN}. Permintaan ke ${MODEL_DILARANG.join(", ")}: 0.`,
+    `- Permintaan ke ${MODEL_UJI}: ${p.permintaan} dari maksimal ${maks}. Permintaan ke ${MODEL_DILARANG.join(", ")}: 0.`,
     info.berhenti ? `- Berhenti sebelum semua kasus selesai: ${info.berhenti}` : "- Semua kasus dijalankan.",
     "",
     "## Hasil per kasus",
@@ -298,19 +389,31 @@ export function susunLaporan(p: Penilaian, info: { mode: "asli" | "tiruan"; hash
     "",
     `Benar ${p.benar}, salah ${p.salah}, gagal teknis ${p.gagalTeknis}, tidak dijalankan ${p.tidakDijalankan}.`,
     "",
-    "## Syarat lulus (ditetapkan sebelum uji)",
-    `- ${TEKS_SYARAT_LULUS[0]} ${ya(p.syarat.a)} (${p.benar} benar)`,
-    `- ${TEKS_SYARAT_LULUS[1]} ${ya(p.syarat.b)}${p.pelanggaranB.length ? ` (${p.pelanggaranB.join(", ")} dibaca mendukung)` : ""}`,
-    `- ${TEKS_SYARAT_LULUS[2]} ${ya(p.syarat.c)} (${p.gagalTeknis} gagal teknis)`,
-    p.tidakDijalankan ? `- Ada ${p.tidakDijalankan} kasus yang tidak dijalankan, jadi hasil ini tidak bisa dinyatakan lulus.` : "",
-    "",
-    `**Kesimpulan: ${p.lulus ? "LULUS" : "TIDAK LULUS"}${info.mode === "tiruan" ? " (tiruan, hanya menguji skrip)" : ""}.**`,
-    "",
+    ...(ulang
+      ? [
+          "## Catatan",
+          "- Syarat lulus uji 10 kasus tidak dinilai ulang di sini; hanya kesesuaian arah K08 dan K03 dengan kunci yang dicatat.",
+          p.pelanggaranB.length ? `- ${p.pelanggaranB.join(", ")} dibaca mendukung padahal seharusnya bertentangan.` : "",
+          "",
+        ]
+      : [
+          "## Syarat lulus (ditetapkan sebelum uji)",
+          `- ${TEKS_SYARAT_LULUS[0]} ${ya(p.syarat.a)} (${p.benar} benar)`,
+          `- ${TEKS_SYARAT_LULUS[1]} ${ya(p.syarat.b)}${p.pelanggaranB.length ? ` (${p.pelanggaranB.join(", ")} dibaca mendukung)` : ""}`,
+          `- ${TEKS_SYARAT_LULUS[2]} ${ya(p.syarat.c)} (${p.gagalTeknis} gagal teknis)`,
+          p.tidakDijalankan ? `- Ada ${p.tidakDijalankan} kasus yang tidak dijalankan, jadi hasil ini tidak bisa dinyatakan lulus.` : "",
+          "",
+          `**Kesimpulan: ${p.lulus ? "LULUS" : "TIDAK LULUS"}${info.mode === "tiruan" ? " (tiruan, hanya menguji skrip)" : ""}.**`,
+          "",
+        ]),
     "## Perbandingan yang dihitung kode",
     ...p.kasus.map((k) => `- ${k.kode}: ${k.perbandingan.length ? k.perbandingan.map((c) => `${c.jenis} ${c.hal}: ${c.hasil}`).join("; ") : "-"}`),
     "",
+    "## Bacaan per kasus",
+    ...p.kasus.flatMap(teksBacaan),
   ]
     .filter((x) => x !== "")
     .join("\n")
-    .replace(/\n## /g, "\n\n## ");
+    .replace(/\n## /g, "\n\n## ")
+    .replace(/\n### /g, "\n\n### ");
 }

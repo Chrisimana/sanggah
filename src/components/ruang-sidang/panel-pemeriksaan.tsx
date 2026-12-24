@@ -251,7 +251,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
         </section>
       )}
 
-      {ai && <HasilFotoAi p={p} bukti={kasus.bukti} />}
+      {ai && <HasilFotoAi p={p} bukti={kasus.bukti} kategori={kasus.kategori} />}
 
       <section aria-labelledby="judul-syarat">
         <h3 id="judul-syarat" className="text-sedang">Syarat bukti Shopee</h3>

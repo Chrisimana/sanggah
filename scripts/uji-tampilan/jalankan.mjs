@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
 import { buatPenjagaData } from "./jaga-data.mjs";
+import { ujiIdentitas } from "./identitas.mjs";
 import { ujiLanjutan } from "./lanjutan.mjs";
 import { bacaSisa, buatPembersih, idKasusDariUrl, pasangPenghentian, tulisSisa } from "./pembersih.mjs";
 
@@ -570,6 +571,7 @@ try {
 
   // ---- Lanjutan uji argumen setelah Lanjutkan pemeriksaan (Pembela/Penguji gagal), 4 skenario tiruan, 375 dan 1440 ----
   await ujiLanjutan({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
+  await ujiIdentitas({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
 
   await page.goto(`${BASE}/privasi`, { waitUntil: "networkidle2" });
   const ring = await page.$eval("[data-ringkasan-privasi]", (d) => [...d.querySelectorAll("dt")].map((x) => x.textContent.trim()));

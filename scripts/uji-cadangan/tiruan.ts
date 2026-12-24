@@ -5,6 +5,7 @@
  *   K03  tempat tutup terlihat kosong -> arah "mendukung" (menguji pelanggaran syarat b)
  *   K05  jawaban bukan JSON (jawaban tidak sah, tidak diulang)
  *   K07  gangguan teknis 503 dua kali (gagal teknis)
+ *   K08  barang di foto retur dinilai berbeda (warna) -> arah dari identitas barang
  *   lain jawaban sah dengan tutup tidak dapat dipastikan
  */
 import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } from "../../src/lib/agen/klien-model";
@@ -44,12 +45,15 @@ export function buatKlienTiruanCadangan(
       if (k.kode === "K02" && ke === 1) throw new GalatModel(503, "api", "tiruan sibuk");
       if (k.kode === "K07") throw new GalatModel(503, "api", "tiruan sibuk");
       if (k.kode === "K05") return jawab("bukan json", p.model);
-      const isi = pengamatanTiruan({
-        kategori: k.kategori,
-        produk: "Barang",
-        jumlah: k.jumlah,
-        bukti: k.foto.map((f) => ({ nomor: f.nomor, jenis: f.jenis, bisaDibaca: true })),
-      });
+      const isi = pengamatanTiruan(
+        {
+          kategori: k.kategori,
+          produk: "Barang",
+          jumlah: k.jumlah,
+          bukti: k.foto.map((f) => ({ nomor: f.nomor, jenis: f.jenis, bisaDibaca: true })),
+        },
+        { identitas: k.kode === "K08" ? "berbeda" : "sama" },
+      );
       if (k.kode === "K03") {
         for (const c of isi.pencarian) if (c.nama === "Tutup") Object.assign(c, { status: "tempatnya_terlihat_kosong", yang_tampak: "leher botol terbuka", cek_sudut: "semua sudut" });
       }

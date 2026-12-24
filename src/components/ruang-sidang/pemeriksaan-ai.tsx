@@ -14,7 +14,10 @@ import {
 import {
   LABEL_ARAH_TEMUAN,
   LABEL_HASIL_BANDING,
+  LABEL_IDENTITAS,
   LABEL_JENIS_BANDING,
+  SARAN_CEK_KATEGORI,
+  TEKS_MODEL_CADANGAN,
   langkahGagalAi,
   PESAN_MENUNGGU_GILIRAN,
   TEKS_BOLEH_TUTUP,
@@ -31,7 +34,7 @@ import {
   LANGKAH_SETELAH_ARGUMEN_TERPAKAI,
 } from "@/lib/pesan-ai";
 import { gabungLangkahUlang } from "@/lib/langkah-ulang";
-import type { Bukti, IdBukti, Kasus, LangkahAgen, Pemeriksaan } from "@/lib/types";
+import type { Bukti, IdBukti, Kasus, KategoriRetur, LangkahAgen, Pemeriksaan } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
 
@@ -303,18 +306,30 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
 // ---------- Hasil AI ----------
 
 export function KeteranganAi({ p }: { p: Pemeriksaan }) {
-  const model = [p.modelFoto && `foto: ${p.modelFoto}`, p.model && `koordinasi: ${p.model}`].filter(Boolean).join(", ");
+  const model = [
+    p.modelFoto && `foto: ${p.modelFoto}${p.modelFotoCadangan ? " (model cadangan)" : ""}`,
+    p.model && `koordinasi: ${p.model}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
-    <p className="border-l-4 border-penanda bg-penanda-muda px-3 py-2 text-kecil">
-      <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari
-      data kasus Anda. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
-    </p>
+    <div className="border-l-4 border-penanda bg-penanda-muda px-3 py-2 text-kecil">
+      <p>
+        <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari
+        data kasus Anda. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
+      </p>
+      {p.modelFotoCadangan && (
+        <p data-model-cadangan className="mt-1">
+          {TEKS_MODEL_CADANGAN}
+        </p>
+      )}
+    </div>
   );
 }
 
 const nomorDari = (id: IdBukti) => Number(id.slice(1));
 
-export function HasilFotoAi({ p, bukti }: { p: Pemeriksaan; bukti: Bukti[] }) {
+export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Bukti[]; kategori: KategoriRetur }) {
   // Semua foto unggahan sah. Foto tanpa hasil baca berstatus "Belum dibaca", berbeda dari "Tidak terbaca".
   const foto = gabungFotoBaca(
     bukti.filter((b) => !b.ilustrasi).map((b) => ({ nomor: nomorDari(b.id), jenis: b.jenis })),
@@ -337,8 +352,29 @@ export function HasilFotoAi({ p, bukti }: { p: Pemeriksaan; bukti: Bukti[] }) {
           <h3 id="judul-arah" className="text-sedang">Arah temuan</h3>
           <p className="mt-1 font-bold">{LABEL_ARAH_TEMUAN[p.arah]}</p>
           <p className="mt-1 text-kecil text-tinta-lembut">
-            Dihitung sistem dari perbandingan foto di bawah, terhadap alasan banding Anda.
+            Dihitung sistem dari {p.identitas ? "identitas barang dan perbandingan foto" : "perbandingan foto"} di bawah,
+            terhadap alasan banding Anda.
           </p>
+        </section>
+      )}
+
+      {p.identitas && (
+        <section aria-labelledby="judul-identitas" data-identitas={p.identitas.hasil}>
+          <h3 id="judul-identitas" className="text-sedang">Barang yang dikembalikan</h3>
+          <p className={cn("mt-1 font-bold", p.identitas.hasil === "tidak_pasti" && "text-perlu")}>
+            {LABEL_IDENTITAS[p.identitas.hasil]}
+          </p>
+          <p className="mt-1 max-w-[var(--container-baca)] text-kecil">{p.identitas.keterangan}</p>
+          {p.identitas.diabaikan.length > 0 && (
+            <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
+              Tidak dihitung sebagai tanda barang berbeda: {p.identitas.diabaikan.join(", ")}.
+            </p>
+          )}
+          {kategori === "tidak-lengkap" && p.identitas.hasil === "berbeda" && (
+            <p role="note" data-saran-kategori className="mt-2 max-w-[var(--container-baca)] border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
+              {SARAN_CEK_KATEGORI}
+            </p>
+          )}
         </section>
       )}
 

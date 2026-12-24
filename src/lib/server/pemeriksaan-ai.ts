@@ -25,7 +25,7 @@ import {
   type NamaAlat,
 } from "@/lib/agen/koordinator";
 import { buatAnggaran, jatahLanjutanArgumen, type Anggaran } from "@/lib/agen/pemanggil";
-import type { FotoMasukan, PengamatanFoto } from "@/lib/agen/periksa-foto";
+import { hitungIdentitas, skemaIdentitasTersimpan, type FotoMasukan, type PengamatanFoto } from "@/lib/agen/periksa-foto";
 import { PESAN_KASUS_CONTOH_AI } from "@/lib/pesan-ai";
 import type { IdSyarat, JenisFoto, KategoriRetur, Kekuatan } from "@/lib/types";
 import { MAKS_BYTE_FOTO, periksaGambar } from "@/lib/validasi-gambar";
@@ -555,6 +555,13 @@ export async function statusPemeriksaanTerbaru(sesiId: string, alamat: string): 
 
 // ---------- Uji argumen: Pembela dan Penguji ----------
 
+/** Identitas barang dihitung ulang kode dari pengamatan tersimpan; NULL untuk pengamatan lama tanpa penilaian identitas. */
+function identitasTersimpan(pengamatan: unknown): MasukanArgumen["identitas"] {
+  const r = skemaIdentitasTersimpan.safeParse(pengamatan);
+  const i = r.success ? hitungIdentitas(r.data) : null;
+  return i ? { hasil: i.hasil, keterangan: i.keterangan } : null;
+}
+
 function portPanggilDb(klien: KlienModel, cfg: KonfigurasiAgen) {
   const tiruan = modeAiTiruan();
   return {
@@ -563,6 +570,8 @@ function portPanggilDb(klien: KlienModel, cfg: KonfigurasiAgen) {
     // Mode tiruan tidak memakai kuota model.
     jatah: (model: string, saatMenunggu: () => Promise<void>, sinyal: AbortSignal) =>
       tiruan ? Promise.resolve() : jatahPermintaan({ model, maksTungguMs: cfg.maksTungguGiliranMs, saatMenunggu, tidur, sinyal }),
+    // Kuota model utama yang sudah habis membuat model foto cadangan (bila aktif) langsung dipakai.
+    ...(tiruan ? {} : { sisaHarian: (model: string) => sisaHarian(model) }),
     tidur,
     sekarang: () => Date.now(),
   };
@@ -631,6 +640,7 @@ async function muatMasukanArgumen(pemeriksaanId: string) {
     })),
     arah: p.arahTemuan,
     kekuatanKoordinator: (dariDbKekuatan(p.kekuatanKoordinator) ?? dariDbKekuatan(p.kekuatan))!,
+    identitas: identitasTersimpan(p.pengamatanFoto),
   };
   const pembelaTersimpan: HasilPembela | null =
     p.catatanPembela === null

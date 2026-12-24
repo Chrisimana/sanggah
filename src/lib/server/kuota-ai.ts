@@ -65,6 +65,8 @@ export async function jatahPermintaan(opsi: {
   tidur: (ms: number, sinyal: AbortSignal) => Promise<void>;
   sinyal: AbortSignal;
 }): Promise<void> {
+  // Kuota harian yang sudah habis tidak perlu menunggu giliran per menit lebih dulu.
+  if ((await sisaHarian(opsi.model)) < 1) throw new GalatAgen("kuota_habis", "Kuota harian model habis.");
   const mulai = Date.now();
   let sudahDiberitahu = false;
   for (;;) {

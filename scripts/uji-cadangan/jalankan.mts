@@ -1,7 +1,10 @@
 /**
  * Uji pembacaan foto model cadangan gemini-3.6-flash dengan 10 kasus di uji-ai/kasus-uji-final/ (hanya pembaca foto).
- * Tidak membuat kasus dan tidak menulis hasil ke database. Model cadangan di aplikasi TETAP NONAKTIF; skrip ini
- * memanggil model langsung. Kunci jawaban tidak pernah dikirim ke model. Isi .env.local tidak pernah dicetak.
+ * Tidak membuat kasus dan tidak menulis hasil ke database. Skrip ini memanggil model langsung (tidak lewat aplikasi).
+ * Kunci jawaban tidak pernah dikirim ke model. Isi .env.local tidak pernah dicetak.
+ *
+ * Tambahkan --uji-ulang untuk "uji ulang setelah perbaikan" (K08 lalu K03, maks 4 permintaan, berkas beku dan folder
+ * hasil terpisah: lihat UJI_ULANG di inti.ts).
  *
  *   npx tsx scripts/uji-cadangan/jalankan.mts --bekukan
  *       Bekukan instruksi, skema, fokus, batas, dan syarat lulus ke uji-ai/2026-12-24_cadangan-3.6-flash_instruksi.md
@@ -17,7 +20,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { config } from "dotenv";
 import { buatKlienGemini } from "../../src/lib/agen/klien-model";
-import { modelCadanganAktif, MODEL_FOTO_CADANGAN_DISETUJUI } from "../../src/lib/agen/konfigurasi";
 import {
   bahanBeku,
   hashBeku,
@@ -29,15 +31,15 @@ import {
   nilai,
   susunLaporan,
   TEKS_SYARAT_LULUS,
+  UJI_ULANG,
   type Jatah,
+  type Varian,
 } from "./inti";
 import { muatKasusCadangan, SHA_KASUS } from "./muat-kasus";
 import { buatKlienTiruanCadangan } from "./tiruan";
 
 config({ path: ".env.local", quiet: true });
 
-export const BERKAS_BEKU = "uji-ai/2026-12-24_cadangan-3.6-flash_instruksi.md";
-const FOLDER_HASIL = "uji-ai/2026-12-24_cadangan-3.6-flash_hasil";
 
 const { values: a } = parseArgs({
   options: {
@@ -46,8 +48,13 @@ const { values: a } = parseArgs({
     asli: { type: "boolean", default: false },
     sha256: { type: "string" },
     keluar: { type: "string" },
+    "uji-ulang": { type: "boolean", default: false },
   },
 });
+const varian: Varian = a["uji-ulang"] ? "ulang" : "penuh";
+const BERKAS_BEKU = varian === "ulang" ? UJI_ULANG.berkasBeku : "uji-ai/2026-12-24_cadangan-3.6-flash_instruksi.md";
+const FOLDER_HASIL = varian === "ulang" ? UJI_ULANG.folderHasil : "uji-ai/2026-12-24_cadangan-3.6-flash_hasil";
+const MAKS = varian === "ulang" ? UJI_ULANG.maksPermintaan : MAKS_PERMINTAAN;
 const mode = [a.bekukan && "bekukan", a.tiruan && "tiruan", a.asli && "asli"].filter(Boolean);
 if (mode.length !== 1) {
   console.log("Pilih tepat satu: --bekukan, --tiruan, atau --asli --sha256 <hash>.");
@@ -60,29 +67,37 @@ if (muat.galat.length) {
   console.log(`Berhenti: berkas kasus tidak sah atau sha256 berbeda (${muat.galat.join("; ")}).`);
   process.exit(1);
 }
-const { kasus, kunci } = muat;
-const hBeku = hashBeku();
+// Uji ulang: hanya kasus yang disepakati, dalam urutan yang disepakati.
+const kasus = varian === "ulang" ? UJI_ULANG.kasus.map((kode) => muat.kasus.find((k) => k.kode === kode)!) : muat.kasus;
+const kunci = muat.kunci;
+const hBeku = hashBeku(varian);
 
 if (a.bekukan) {
   if (existsSync(BERKAS_BEKU)) {
     console.log(`Berkas beku sudah ada, tidak ditimpa: ${BERKAS_BEKU}`);
     process.exit(1);
   }
-  const b = bahanBeku();
+  const b = bahanBeku(varian);
   const f = "```";
   writeFileSync(
     BERKAS_BEKU,
     [
-      `# Instruksi beku uji pembacaan foto model cadangan ${MODEL_UJI} (${new Date().toISOString()})`,
+      varian === "ulang"
+        ? `# Instruksi beku ${UJI_ULANG.judul}: pembacaan foto ${MODEL_UJI}, ${UJI_ULANG.kasus.join(" lalu ")} (${new Date().toISOString()})`
+        : `# Instruksi beku uji pembacaan foto model cadangan ${MODEL_UJI} (${new Date().toISOString()})`,
       "",
       "Dibekukan sebelum uji asli. Selama uji, instruksi, skema, fokus, batas, syarat lulus, dan kunci tidak diubah.",
+      varian === "ulang"
+        ? "\nAturan pembaca foto (identitas barang) dan aturan arah diperbaiki SETELAH melihat hasil K08 pada uji 10 kasus, jadi uji ini disimpan terpisah dan tidak mengubah hasil uji 10 kasus. Syarat lulus uji 10 kasus tidak dinilai ulang."
+        : "",
       "",
       `- sha256 beku (instruksi, skema, fokus, tingkat pikir, batas, syarat lulus): **${hBeku}**`,
-      `- sha256 instruksi pembaca foto (versi 7B): ${hashInstruksi()}`,
+      `- sha256 instruksi pembaca foto: ${hashInstruksi()}`,
       `- sha256 kasus-uji.json: ${SHA_KASUS}`,
-      `- Model: ${MODEL_UJI}, maksimal ${MAKS_PERMINTAAN} permintaan; ${MODEL_DILARANG.join(", ")}: 0 permintaan.`,
+      varian === "ulang" ? `- Kasus: ${UJI_ULANG.kasus.join(" lalu ")}.` : "- Kasus: K01 sampai K10.",
+      `- Model: ${MODEL_UJI}, maksimal ${MAKS} permintaan; ${MODEL_DILARANG.join(", ")}: 0 permintaan.`,
       "- Satu permintaan per kasus; hanya gangguan teknis (429, 5xx, jaringan, batas waktu) diulang, satu kali per kasus.",
-      "- Arah dihitung kode (hitungArah) dari perbandingan yang dihitung kode; kunci tidak dikirim ke model.",
+      "- Arah dihitung kode (hitungArah) dari perbandingan dan identitas barang yang dihitung kode; kunci tidak dikirim ke model.",
       "",
       "## Syarat lulus (tidak boleh diubah setelah melihat hasil)",
       ...TEKS_SYARAT_LULUS.map((t) => `- ${t}`),
@@ -119,14 +134,9 @@ if (asli) {
     process.exit(1);
   }
 }
-// Aplikasi tidak diubah: cadangan tetap nonaktif selama dan sesudah uji.
-if (MODEL_FOTO_CADANGAN_DISETUJUI.size !== 0 || modelCadanganAktif(MODEL_UJI)) {
-  console.log("Berhenti: model cadangan harus tetap nonaktif di aplikasi selama uji.");
-  process.exit(1);
-}
 
 const stempel = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15);
-const folder = a.keluar ?? (asli ? FOLDER_HASIL : `uji-ai/2026-12-24_cadangan-3.6-flash_tiruan-${stempel}`);
+const folder = a.keluar ?? (asli ? FOLDER_HASIL : `uji-ai/2026-12-24_cadangan-3.6-flash_${varian === "ulang" ? "uji-ulang_" : ""}tiruan-${stempel}`);
 if (existsSync(folder)) {
   console.log(`Berhenti: folder hasil sudah ada dan tidak ditimpa: ${folder}`);
   process.exit(1);
@@ -175,15 +185,19 @@ const catat = (t: string) => {
   console.log(t);
 };
 catat(`Mode ${asli ? "ASLI" : "tiruan"}, model ${MODEL_UJI}, sha256 beku ${hBeku}.`);
-const r = await jalankanUji({ kasus, klien, jatah, catat, saatKasus, ...(asli ? {} : { tidur: async () => {} }) });
+const r = await jalankanUji({ kasus, klien, jatah, catat, saatKasus, maksPermintaan: MAKS, ...(asli ? {} : { tidur: async () => {} }) });
 const p = nilai(r.hasil, kunci, r.permintaan);
-const laporan = susunLaporan(p, { mode: asli ? "asli" : "tiruan", hashBeku: hBeku, hashKasus: SHA_KASUS, mulai, berhenti: r.berhenti });
+const laporan = susunLaporan(p, { mode: asli ? "asli" : "tiruan", hashBeku: hBeku, hashKasus: SHA_KASUS, mulai, berhenti: r.berhenti, varian });
 let catatanHydrogen = "";
 if (asli && sisaHarianFn && hydrogenSebelum !== null) {
   const sesudah = await sisaHarianFn(MODEL_DILARANG[0]);
   catatanHydrogen = `\nSisa kuota ${MODEL_DILARANG[0]} sebelum ${hydrogenSebelum}, sesudah ${sesudah} (skrip ini tidak memanggilnya; perubahan berarti pemakaian lain di aplikasi).\n`;
 }
-writeFileSync(`${folder}/hasil.json`, JSON.stringify({ mode: asli ? "asli" : "tiruan", mulai, hashBeku: hBeku, hashKasus: SHA_KASUS, berhenti: r.berhenti, penilaian: p }, null, 2), { flag: "wx" });
+writeFileSync(
+  `${folder}/hasil.json`,
+  JSON.stringify({ mode: asli ? "asli" : "tiruan", varian, mulai, hashBeku: hBeku, hashKasus: SHA_KASUS, berhenti: r.berhenti, penilaian: p }, null, 2),
+  { flag: "wx" },
+);
 writeFileSync(`${folder}/laporan.md`, laporan + catatanHydrogen, { flag: "wx" });
 writeFileSync(`${folder}/log.txt`, log.join("\n") + "\n", { flag: "wx" });
 console.log(`\n${laporan}\n\nBerkas: ${folder}/laporan.md`);

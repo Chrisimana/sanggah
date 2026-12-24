@@ -102,6 +102,21 @@ export const LABEL_KUALITAS_FOTO = {
   tidak_terbaca: "Tidak terbaca",
 } as const;
 
+/** Identitas barang di foto retur dibanding foto awal (dihitung sistem). */
+export const LABEL_IDENTITAS = {
+  sama: "Barang yang sama",
+  berbeda: "Barang berbeda",
+  tidak_pasti: "Belum pasti",
+} as const;
+
+/** Kategori tidak lengkap, tetapi barang di foto retur tampak berbeda: seller disarankan memeriksa kategori. */
+export const SARAN_CEK_KATEGORI =
+  'Barang di foto retur tampak berbeda dari barang di foto awal, jadi kelengkapannya belum bisa dibandingkan. Periksa kategori kasus: bila barang yang dikembalikan memang barang lain, kategori yang sesuai adalah "Barang retur berbeda atau sudah dipakai".';
+
+/** Keterangan bila foto dibaca model cadangan. */
+export const TEKS_MODEL_CADANGAN =
+  "Foto dibaca model cadangan karena model foto utama sedang sibuk atau kuotanya hari ini habis. Alasannya tercatat di langkah membaca foto.";
+
 export const LABEL_HASIL_BANDING = {
   sama: "Sama",
   berbeda: "Berbeda",

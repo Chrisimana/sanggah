@@ -13,6 +13,7 @@ import type {
   Argumen,
   CatatanRiwayat,
   IdBukti,
+  IdentitasBarangTampil,
   IdSyarat,
   InfoPersetujuan,
   Kasus,
@@ -28,7 +29,8 @@ import { argumenKeputusan, keadaanKeputusan, keKeputusan, syaratPemeriksaanTerli
 import { hitungStatusKasus } from "@/lib/keputusan";
 import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
-import { batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
+import { adalahModelCadangan, batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
+import { hitungIdentitas, skemaIdentitasTersimpan } from "@/lib/agen/periksa-foto";
 import { modeAiTiruan } from "@/lib/agen/klien-tiruan";
 import { bisaLanjutkanArgumen, bisaLanjutkanPemeriksaan } from "@/lib/status-pemeriksaan";
 import { susunCatatanRiwayat } from "@/lib/riwayat";
@@ -327,6 +329,8 @@ export async function bangunPemeriksaan(
       buktiRetur: kode1(c.buktiReturId),
       keterangan: c.keterangan,
     })),
+    identitas: ai ? identitasDari(p.pengamatanFoto) : null,
+    modelFotoCadangan: ai && adalahModelCadangan(p.modelFoto),
     fotoTambahan: fotoTambahanDari(p.pengamatanFoto),
     statusArgumen: p.statusArgumen,
     kodeGalatArgumen: p.kodeGalatArgumen,
@@ -345,6 +349,14 @@ export async function bangunPemeriksaan(
 }
 
 /** Usulan foto tambahan dari pengamatan foto yang tersimpan (sudah divalidasi Zod sebelum disimpan). */
+/** Identitas barang dihitung ulang kode dari pengamatan tersimpan. Pengamatan lama tanpa penilaian identitas: NULL. */
+function identitasDari(pengamatan: unknown): IdentitasBarangTampil | null {
+  const r = skemaIdentitasTersimpan.safeParse(pengamatan);
+  if (!r.success) return null;
+  const i = hitungIdentitas(r.data);
+  return i && { hasil: i.hasil, keterangan: i.keterangan, diabaikan: i.diabaikan };
+}
+
 function fotoTambahanDari(pengamatan: unknown): { permintaan: string; terkait: string }[] {
   const daftar = (pengamatan as { foto_tambahan?: unknown } | null)?.foto_tambahan;
   if (!Array.isArray(daftar)) return [];

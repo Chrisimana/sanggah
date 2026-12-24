@@ -61,6 +61,8 @@ export interface MasukanArgumen {
   syarat: SyaratTernilai[];
   arah: ArahTemuan;
   kekuatanKoordinator: Kekuatan;
+  /** Identitas barang (dihitung kode); NULL untuk hasil lama tanpa penilaian identitas. */
+  identitas?: { hasil: "sama" | "berbeda" | "tidak_pasti"; keterangan: string } | null;
 }
 
 /**
@@ -106,6 +108,8 @@ export const CATATAN_KLAIM_ADA = "Klaim seller adalah pernyataan, bukan bukti.";
 export const CATATAN_KLAIM_KOSONG = "Seller tidak mengisi klaim. Jangan menyebut klaim seller dalam jawaban.";
 export const CATATAN_PERBANDINGAN =
   "Hasil perbandingan foto sebelum dikirim (packing) dengan foto retur, dari pemeriksaan foto yang tersimpan. Pakai ini untuk argumen dan bantahan; rujuk kedua foto bila keduanya terbaca.";
+export const CATATAN_IDENTITAS =
+  "Apakah barang di foto retur adalah barang yang sama dengan barang di foto awal, dihitung sistem. Bila barang berbeda, bagian yang tidak terlihat pada barang itu bukan bukti kelengkapan.";
 const ARTI_HASIL = { sama: "sama di kedua foto", berbeda: "berbeda antara kedua foto", tidak_pasti: "belum bisa dipastikan" } as const;
 
 export function dataUntukModel(m: MasukanArgumen) {
@@ -162,6 +166,15 @@ export function dataUntukModel(m: MasukanArgumen) {
     })),
     ...(m.perbandingan.length === 0
       ? { alasan_tanpa_perbandingan: alasanTanpaPerbandingan(gabungFotoBaca(m.bukti, m.temuan)) }
+      : {}),
+    ...(m.identitas
+      ? {
+          identitas_barang: {
+            hasil: { sama: "barang yang sama", berbeda: "barang berbeda", tidak_pasti: "belum pasti" }[m.identitas.hasil],
+            keterangan: m.identitas.keterangan,
+            catatan: CATATAN_IDENTITAS,
+          },
+        }
       : {}),
   };
 }

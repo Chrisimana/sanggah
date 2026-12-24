@@ -31,7 +31,14 @@ Sebelum memilih tempatnya_terlihat_kosong, periksa dulu apakah bagian itu sebena
 
 Langkah 4. Bandingkan jumlah barang secara terpisah: jumlah di foto awal dan jumlah di foto retur. Jika jumlah tidak bisa dihitung, isi jumlah_dapat_dihitung dengan false.
 
-Langkah 5. Bandingkan kondisi hanya untuk bagian yang berstatus terlihat di langkah 3. Pilih terlihat_sama, terlihat_berubah (misalnya retak, patah, atau noda baru yang tidak ada di foto awal), atau tidak_dapat_dipastikan. Bagian yang tidak terlihat jangan ditulis lagi sebagai kerusakan kondisi. Perbedaan cahaya, sudut, jarak, latar, atau noda yang sudah tampak di foto awal bukan perubahan.
+Langkah 5. Nilai identitas barang secara terpisah: apakah barang di setiap foto retur adalah barang yang sama dengan barang di foto awal (foto packing). Tulis satu baris identitas untuk setiap foto retur. Pilih satu status:
+- barang_sama: ciri khas barang (warna, bentuk, ukuran, tulisan atau merek, motif, bahan) cocok di kedua foto.
+- barang_berbeda: minimal satu ciri khas itu jelas berbeda di kedua foto.
+- belum_pasti: ciri khasnya tidak cukup terlihat, atau kamu ragu.
+Tulis ciri yang terlihat di foto awal dan di foto retur sebagai alasannya. Setiap perbedaan yang kamu lihat antara barang di foto awal dan foto retur ditulis di perbedaan_barang dengan jenisnya, termasuk perbedaan yang bukan tanda barang berbeda.
+Beda cahaya, sudut foto, jarak, latar, bagian yang terlepas atau terletak terpisah, dan bagian yang tidak terlihat di foto retur BUKAN alasan untuk menyebut barang berbeda. Warna yang tampak lain karena cahaya ditulis sebagai cahaya, bukan warna. Barang yang bagiannya tidak terlihat tetap bisa barang yang sama. Kalau ragu, pilih belum_pasti.
+
+Langkah 6. Bandingkan kondisi hanya untuk bagian yang berstatus terlihat di langkah 3. Pilih terlihat_sama, terlihat_berubah (misalnya retak, patah, atau noda baru yang tidak ada di foto awal), atau tidak_dapat_dipastikan. Bagian yang tidak terlihat jangan ditulis lagi sebagai kerusakan kondisi. Perbedaan cahaya, sudut, jarak, latar, atau noda yang sudah tampak di foto awal bukan perubahan.
 
 Bahasa:
 - Jika bagian tidak tampak di foto retur, tulis "tidak terlihat di foto retur". Jangan memakai kata "hilang" atau "tidak dikembalikan", karena bagian itu bisa saja berada terpisah.
@@ -67,6 +74,25 @@ export interface FotoMasukan {
 const KUALITAS = ["jelas", "kurang_jelas", "tidak_terbaca"] as const;
 const STATUS_BAGIAN = ["terlihat", "tempatnya_terlihat_kosong", "tidak_dapat_dipastikan"] as const;
 const STATUS_KONDISI = ["terlihat_sama", "terlihat_berubah", "tidak_dapat_dipastikan"] as const;
+export const STATUS_IDENTITAS = ["barang_sama", "barang_berbeda", "belum_pasti"] as const;
+/**
+ * Jenis perbedaan barang antara foto awal dan foto retur. Hanya JENIS_PERBEDAAN_IDENTITAS yang menjadi tanda barang
+ * berbeda; sisanya (cahaya, sudut, latar, bagian terlepas, bagian tidak terlihat) tidak pernah dihitung kode.
+ */
+export const JENIS_PERBEDAAN = [
+  "warna",
+  "bentuk",
+  "ukuran",
+  "tulisan_atau_merek",
+  "motif",
+  "bahan",
+  "cahaya",
+  "sudut_foto",
+  "latar",
+  "bagian_terlepas",
+  "bagian_tidak_terlihat",
+] as const;
+export const JENIS_PERBEDAAN_IDENTITAS: ReadonlySet<string> = new Set(["warna", "bentuk", "ukuran", "tulisan_atau_merek", "motif", "bahan"]);
 const teks = (maks: number) => z.string().trim().min(1).max(maks);
 const nomorBukti = (ket: string) => z.string().describe(ket);
 
@@ -131,6 +157,27 @@ export const skemaPengamatanFoto = z.object({
       }),
     )
     .max(12),
+  identitas: z
+    .array(
+      z.object({
+        bukti_awal: nomorBukti("Foto awal (packing)"),
+        bukti_retur: nomorBukti("Foto retur"),
+        status: z.enum(STATUS_IDENTITAS),
+        ciri_awal: teks(300).describe("Ciri barang yang terlihat di foto awal"),
+        ciri_retur: teks(300).describe("Ciri barang yang terlihat di foto retur"),
+      }),
+    )
+    .max(3),
+  perbedaan_barang: z
+    .array(
+      z.object({
+        bukti_retur: nomorBukti("Foto retur"),
+        jenis: z.enum(JENIS_PERBEDAAN),
+        di_foto_awal: teks(200),
+        di_foto_retur: teks(200),
+      }),
+    )
+    .max(12),
   foto_tambahan: z
     .array(
       z.object({
@@ -142,6 +189,9 @@ export const skemaPengamatanFoto = z.object({
 });
 
 export type PengamatanFoto = z.infer<typeof skemaPengamatanFoto>;
+
+/** Bagian identitas dari pengamatan yang tersimpan (untuk tampilan). */
+export const skemaIdentitasTersimpan = skemaPengamatanFoto.pick({ identitas: true, perbedaan_barang: true });
 
 export type HasilBanding = "sama" | "berbeda" | "tidak_pasti";
 
@@ -161,6 +211,84 @@ export interface HasilFoto {
   pengamatan: PengamatanFoto;
   /** Dihitung kode dari pengamatan, bukan dipilih model. */
   perbandingan: PerbandinganFoto[];
+  /** Identitas barang (barang yang sama atau berbeda), dihitung kode. NULL bila tidak dinilai. */
+  identitas: IdentitasBarang | null;
+}
+
+/** sama = barang yang sama, berbeda = barang berbeda, tidak_pasti = belum pasti. */
+export type HasilIdentitas = "sama" | "berbeda" | "tidak_pasti";
+
+export interface IdentitasBarang {
+  hasil: HasilIdentitas;
+  /** Kalimat bahasa biasa, disusun kode dari ciri yang ditulis pembaca foto. */
+  keterangan: string;
+  /** Perbedaan yang disebut pembaca foto tetapi bukan tanda barang berbeda (cahaya, sudut, bagian terlepas, ...). */
+  diabaikan: string[];
+}
+
+export const LABEL_JENIS_PERBEDAAN: Record<(typeof JENIS_PERBEDAAN)[number], string> = {
+  warna: "warna",
+  bentuk: "bentuk",
+  ukuran: "ukuran",
+  tulisan_atau_merek: "tulisan atau merek",
+  motif: "motif",
+  bahan: "bahan",
+  cahaya: "cahaya",
+  sudut_foto: "sudut foto",
+  latar: "latar",
+  bagian_terlepas: "bagian yang terlepas",
+  bagian_tidak_terlihat: "bagian yang tidak terlihat",
+};
+
+const titik = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
+/**
+ * Identitas barang DIHITUNG KODE dari pengamatan. Aturan per foto retur:
+ * - barang_berbeda dihitung "berbeda" hanya bila ada minimal satu perbedaan ciri khas (warna, bentuk, ukuran, tulisan
+ *   atau merek, motif, bahan). Perbedaan cahaya, sudut foto, latar, bagian terlepas, atau bagian yang tidak terlihat
+ *   tidak pernah membuat barang "berbeda"; tanpa perbedaan ciri khas hasilnya "belum pasti".
+ * - barang_sama dihitung "sama" bila tidak ada perbedaan ciri khas; bila ada, "belum pasti" (jawaban bertentangan).
+ * - belum_pasti tetap "belum pasti".
+ * Gabungan semua foto retur: ada yang berbeda dan ada yang sama = belum pasti; selain itu berbeda, lalu sama.
+ * Pengamatan lama tanpa penilaian identitas memberi NULL (aturan arah lama tetap berlaku).
+ */
+export function hitungIdentitas(p: Partial<Pick<PengamatanFoto, "identitas" | "perbedaan_barang">>): IdentitasBarang | null {
+  const baris = p.identitas ?? [];
+  if (baris.length === 0) return null;
+  const beda = p.perbedaan_barang ?? [];
+  const perFoto = baris.map((b) => {
+    const milik = beda.filter((d) => d.bukti_retur === b.bukti_retur);
+    const ciri = milik.filter((d) => JENIS_PERBEDAAN_IDENTITAS.has(d.jenis));
+    const lain = milik.filter((d) => !JENIS_PERBEDAAN_IDENTITAS.has(d.jenis));
+    const hasil: HasilIdentitas =
+      b.status === "barang_berbeda" ? (ciri.length ? "berbeda" : "tidak_pasti") : b.status === "barang_sama" ? (ciri.length ? "tidak_pasti" : "sama") : "tidak_pasti";
+    return { b, ciri, lain, hasil };
+  });
+  const adaBeda = perFoto.filter((f) => f.hasil === "berbeda");
+  const adaSama = perFoto.filter((f) => f.hasil === "sama");
+  const hasil: HasilIdentitas = adaBeda.length && adaSama.length ? "tidak_pasti" : adaBeda.length ? "berbeda" : adaSama.length ? "sama" : "tidak_pasti";
+  const diabaikan = [...new Set(perFoto.flatMap((f) => f.lain.map((d) => LABEL_JENIS_PERBEDAAN[d.jenis])))];
+  const daftarCiri = (f: (typeof perFoto)[number]) =>
+    f.ciri.map((d) => `${LABEL_JENIS_PERBEDAAN[d.jenis]}: ${d.di_foto_awal} di foto awal ${f.b.bukti_awal}, ${d.di_foto_retur} di foto retur ${f.b.bukti_retur}`).join("; ");
+  let keterangan: string;
+  if (hasil === "sama") {
+    const f = adaSama[0];
+    keterangan = `Barang di foto retur ${adaSama.map((x) => x.b.bukti_retur).join(", ")} tampak barang yang sama dengan barang di foto awal ${f.b.bukti_awal}. Ciri di foto awal: ${titik(f.b.ciri_awal)} Ciri di foto retur: ${titik(f.b.ciri_retur)}`;
+  } else if (hasil === "berbeda") {
+    keterangan = `Barang di foto retur ${adaBeda.map((x) => x.b.bukti_retur).join(", ")} tampak berbeda dari barang di foto awal ${adaBeda[0].b.bukti_awal}. Perbedaan: ${adaBeda.map(daftarCiri).join("; ")}.`;
+  } else if (adaBeda.length && adaSama.length) {
+    keterangan = `Belum pasti: foto retur ${adaSama.map((x) => x.b.bukti_retur).join(", ")} tampak barang yang sama, tetapi ${adaBeda.map((x) => x.b.bukti_retur).join(", ")} tampak berbeda.`;
+  } else {
+    const f = perFoto[0];
+    const alasan =
+      f.b.status === "barang_berbeda"
+        ? "Perbedaan yang disebut bukan tanda barang berbeda."
+        : f.b.status === "barang_sama"
+          ? `Ada perbedaan ciri yang belum cocok (${daftarCiri(f)}).`
+          : "Ciri barang belum cukup terlihat untuk dibandingkan.";
+    keterangan = `Belum pasti apakah barangnya sama. ${alasan} Ciri di foto awal: ${titik(f.b.ciri_awal)} Ciri di foto retur: ${titik(f.b.ciri_retur)}`;
+  }
+  return { hasil, keterangan, diabaikan };
 }
 
 /** Kunci batas yang tidak dikirim ke Google. Semuanya tetap diperiksa Zod di server. */
@@ -197,10 +325,10 @@ export function susunPermintaanFoto(opsi: {
   // Baris tambahan hanya muncul jika salah satu kelompok foto tidak ada. Kasus dengan foto awal dan
   // foto retur memakai pesan yang sama persis dengan uji tahap 3.
   const catatanKelompok: string[] = [];
-  if (!adaAwal) catatanKelompok.push("Tidak ada foto awal. Kosongkan bagian_awal, pencarian, jumlah, dan kondisi.");
+  if (!adaAwal) catatanKelompok.push("Tidak ada foto awal. Kosongkan bagian_awal, pencarian, jumlah, identitas, perbedaan_barang, dan kondisi.");
   if (adaAwal && !adaRetur) {
     catatanKelompok.push(
-      `Tidak ada foto retur. Kosongkan pencarian dan kondisi. Di daftar jumlah, isi bukti_retur dengan "${TANPA_FOTO_RETUR}", jumlah_retur dengan 0, dan jumlah_dapat_dihitung menyatakan apakah jumlah di foto awal bisa dihitung.`,
+      `Tidak ada foto retur. Kosongkan pencarian, identitas, perbedaan_barang, dan kondisi. Di daftar jumlah, isi bukti_retur dengan "${TANPA_FOTO_RETUR}", jumlah_retur dengan 0, dan jumlah_dapat_dihitung menyatakan apakah jumlah di foto awal bisa dihitung.`,
     );
   }
   const bagian: Part[] = [
@@ -218,7 +346,7 @@ export function susunPermintaanFoto(opsi: {
     bagian.push({ text: labelFoto(f.nomor, f.jenis) });
     bagian.push({ inlineData: { mimeType: f.tipeKonten, data: f.data } });
   }
-  bagian.push({ text: "Tulis hasil pembacaan foto sesuai skema, mengikuti langkah 1 sampai 5." });
+  bagian.push({ text: "Tulis hasil pembacaan foto sesuai skema, mengikuti langkah 1 sampai 6." });
   return {
     model: opsi.model,
     contents: [{ role: "user", parts: bagian }],
@@ -437,6 +565,24 @@ export function validasiHasilFoto(
   for (const n of namaAwal.keys()) if (!dicari.has(n)) k.tambah("bagian_belum_dicari", `Bagian "${n}" belum dicari di foto retur.`, n);
 
   const fotoRetur = opsi.foto.filter((f) => JENIS_RETUR.has(f.jenis)).map((f) => `B${f.nomor}`);
+  // Identitas barang: satu baris per foto retur bila ada foto awal dan foto retur; selain itu kosong.
+  const adaFotoAwal = opsi.foto.some((f) => JENIS_AWAL.has(f.jenis));
+  const identitasPer = new Map<string, number>();
+  for (const i of d.identitas) {
+    cekBukti(i.bukti_awal, JENIS_AWAL, "awal");
+    cekBukti(i.bukti_retur, JENIS_RETUR, "retur");
+    identitasPer.set(i.bukti_retur, (identitasPer.get(i.bukti_retur) ?? 0) + 1);
+  }
+  if (adaFotoAwal && fotoRetur.length) {
+    for (const b of fotoRetur) {
+      const n = identitasPer.get(b) ?? 0;
+      if (n !== 1) k.tambah("identitas_tidak_sekali", `Identitas barang di ${b} harus dinilai tepat satu kali (sekarang ${n}).`, b);
+    }
+  } else if (d.identitas.length) k.tambah("identitas_tanpa_pasangan", "Identitas barang hanya dinilai bila ada foto awal dan foto retur.");
+  for (const pb of d.perbedaan_barang) {
+    cekBukti(pb.bukti_retur, JENIS_RETUR, "retur");
+    if (!identitasPer.has(pb.bukti_retur)) k.tambah("perbedaan_tanpa_identitas", `Perbedaan barang di ${pb.bukti_retur} tidak punya baris identitas.`, pb.bukti_retur);
+  }
   for (const j of d.jumlah) {
     cekBukti(j.bukti_awal, JENIS_AWAL, "awal");
     if (j.bukti_retur === TANPA_FOTO_RETUR) {
@@ -476,6 +622,7 @@ export function validasiHasilFoto(
     data: {
       pengamatan: d,
       perbandingan: hitungPerbandingan(d, { kategori: opsi.kategori, jumlahPesanan: opsi.jumlahPesanan, buktiRetur: fotoRetur }),
+      identitas: hitungIdentitas(d),
     },
     dipotong,
   };
