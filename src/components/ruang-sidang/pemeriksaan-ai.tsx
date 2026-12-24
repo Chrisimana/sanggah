@@ -26,6 +26,9 @@ import {
   pesanGagalArgumen,
   TEKS_FOTO_TERKUNCI,
   TEKS_PERSETUJUAN_AI,
+  TEKS_LANJUTAN_TERPAKAI,
+  TEKS_LANJUTAN_ARGUMEN_TERPAKAI,
+  LANGKAH_SETELAH_ARGUMEN_TERPAKAI,
 } from "@/lib/pesan-ai";
 import type { Bukti, IdBukti, Kasus, LangkahAgen, Pemeriksaan } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -470,7 +473,9 @@ export function PesanGagal({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
           {l.sedang ? "Memulai…" : "Lanjutkan pemeriksaan"}
         </Button>
       ) : (
-        <p className="mt-1 text-kecil text-tinta-lembut">Tidak ada hasil yang ditampilkan dari pemeriksaan ini.</p>
+        <p className="mt-1 text-kecil text-tinta-lembut" data-lanjutan-terpakai={p.dariLanjutan ? "" : undefined}>
+          {p.dariLanjutan ? `${TEKS_LANJUTAN_TERPAKAI} ` : ""}Tidak ada hasil yang ditampilkan dari pemeriksaan ini.
+        </p>
       )}
       <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
         {l.pesan}
@@ -487,7 +492,7 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
   const bisaLanjut = !!p.bisaLanjutkanArgumen && !kasus.contoh;
 
   return (
-    <section aria-labelledby="judul-argumen-gagal" className="border-l-4 border-perlu bg-perlu-muda px-3 py-2">
+    <section aria-labelledby="judul-argumen-gagal" data-argumen-gagal className="border-l-4 border-perlu bg-perlu-muda px-3 py-2">
       <h3 id="judul-argumen-gagal" className="text-sedang">
         {p.statusArgumen === "belum" ? "Uji argumen belum dijalankan" : "Uji argumen belum selesai"}
       </h3>
@@ -505,7 +510,14 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
           <p className="mt-1 text-kecil text-tinta-lembut">Foto tidak dibaca ulang. Bisa dilanjutkan satu kali.</p>
         </>
       ) : (
-        <p className="mt-1 text-kecil text-tinta-lembut">Pemeriksaan ini sudah pernah dilanjutkan. Jalankan pemeriksaan baru bila perlu.</p>
+        <>
+          <p className="mt-1 text-kecil text-tinta-lembut" data-lanjutan-terpakai>
+            {TEKS_LANJUTAN_ARGUMEN_TERPAKAI}
+          </p>
+          <p className="mt-1 max-w-[var(--container-baca)] text-kecil">
+            <strong>Langkah berikutnya:</strong> {LANGKAH_SETELAH_ARGUMEN_TERPAKAI}
+          </p>
+        </>
       )}
       <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
         {pesan}

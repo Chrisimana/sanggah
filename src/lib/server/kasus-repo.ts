@@ -335,6 +335,7 @@ export async function bangunPemeriksaan(
     lanjutan: p.lanjutan,
     bisaLanjutkan: bisaLanjutkanPemeriksaan(p),
     bisaLanjutkanArgumen: bisaLanjutkanArgumen(p),
+    dariLanjutan: p.lanjutanDari !== null,
     detikBerjalan:
       p.sumber === "ai" && p.dimulaiPada && (p.status === "berjalan" || p.statusArgumen === "berjalan")
         ? Math.max(0, Math.floor((Date.now() - p.dimulaiPada.getTime()) / 1_000))

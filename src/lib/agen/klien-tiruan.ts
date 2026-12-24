@@ -9,9 +9,16 @@ import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } 
  * Aktif hanya jika NODE_ENV bukan production DAN SANGGAH_AI_TIRUAN=1 (lihat modeAiTiruan). Build produksi
  * (next build/next start) selalu memakai NODE_ENV=production, jadi mode ini tidak bisa menyala di Vercel.
  *
- * Skenario dipilih dari penanda di nama produk kasus:
- *   [tiruan:sibuk-setelah-foto]  foto terbaca, lalu semua permintaan berikutnya pada pekerjaan yang sama dijawab 503.
- *                               Pekerjaan lanjutan memakai klien baru tanpa pembacaan foto, jadi berhasil.
+ * Skenario dipilih dari penanda di nama produk kasus. Pekerjaan diberi tahu server lewat opsi.pekerjaan:
+ * "baru" (pemeriksaan yang membaca foto), "lanjutan" (Lanjutkan pemeriksaan, hasil baca foto tersimpan), dan
+ * "argumen" (Lanjutkan uji argumen).
+ *   [tiruan:sibuk-setelah-foto]  baru: foto terbaca, lalu semua permintaan berikutnya dijawab 503. lanjutan: berhasil.
+ *   [tiruan:sibuk-lagi]          seperti sibuk-setelah-foto, tetapi pekerjaan lanjutan juga dijawab 503.
+ *   [tiruan:pembela-gagal]       baru seperti sibuk-setelah-foto. lanjutan: syarat dinilai, jawaban Pembela tidak sah
+ *                               (juga setelah perbaikan format). argumen: berhasil.
+ *   [tiruan:pembela-gagal-lagi]  seperti pembela-gagal, tetapi Pembela juga gagal pada pekerjaan argumen.
+ *   [tiruan:penguji-gagal]       baru seperti sibuk-setelah-foto. lanjutan: Pembela berhasil, Penguji dijawab 503.
+ *                               argumen: berhasil (Pembela tidak dipanggil lagi karena hasilnya tersimpan).
  *   [tiruan:sibuk]               semua permintaan dijawab 503.
  *   tanpa penanda                semua permintaan berhasil.
  */
@@ -20,11 +27,39 @@ export function modeAiTiruan(env: Record<string, string | undefined> = process.e
   return env.NODE_ENV !== "production" && env.SANGGAH_AI_TIRUAN === "1";
 }
 
-export type SkenarioTiruan = "berhasil" | "sibuk-setelah-foto" | "sibuk";
+export const SKENARIO_TIRUAN = [
+  "sibuk-setelah-foto",
+  "sibuk-lagi",
+  "pembela-gagal-lagi",
+  "pembela-gagal",
+  "penguji-gagal",
+  "sibuk",
+] as const;
+export type SkenarioTiruan = "berhasil" | (typeof SKENARIO_TIRUAN)[number];
+export type PekerjaanTiruan = "baru" | "lanjutan" | "argumen";
 
 export function skenarioDariProduk(produk: string | null | undefined): SkenarioTiruan {
-  const m = /\[tiruan:(sibuk-setelah-foto|sibuk)\]/.exec(produk ?? "");
-  return (m?.[1] as SkenarioTiruan | undefined) ?? "berhasil";
+  const m = /\[tiruan:([a-z-]+)\]/.exec(produk ?? "");
+  return (SKENARIO_TIRUAN as readonly string[]).includes(m?.[1] ?? "") ? (m![1] as SkenarioTiruan) : "berhasil";
+}
+
+/** Apa yang terjadi pada satu permintaan: berhasil, dijawab 503, atau dijawab dengan JSON yang tidak sah. */
+export function aksiTiruan(
+  skenario: SkenarioTiruan,
+  pekerjaan: PekerjaanTiruan,
+  peran: "agen" | "foto" | "pembela" | "penguji",
+  fotoSudahDibaca: boolean,
+): "jawab" | "sibuk" | "tidak_sah" {
+  if (skenario === "berhasil") return "jawab";
+  if (skenario === "sibuk") return "sibuk";
+  if (pekerjaan === "baru") return fotoSudahDibaca ? "sibuk" : "jawab";
+  if (pekerjaan === "lanjutan") {
+    if (skenario === "sibuk-lagi") return "sibuk";
+    if ((skenario === "pembela-gagal" || skenario === "pembela-gagal-lagi") && peran === "pembela") return "tidak_sah";
+    if (skenario === "penguji-gagal" && peran === "penguji") return "sibuk";
+    return "jawab";
+  }
+  return skenario === "pembela-gagal-lagi" && peran === "pembela" ? "tidak_sah" : "jawab";
 }
 
 export interface DataTiruan {
@@ -116,9 +151,16 @@ const tidur = (ms: number, sinyal?: AbortSignal) =>
     }, { once: true });
   });
 
-/** Satu klien per pekerjaan. data boleh kosong untuk pekerjaan uji argumen (Pembela dan Penguji tidak butuh data kasus). */
-export function buatKlienTiruan(data: DataTiruan | null, opsi: { jedaMs?: number } = {}): KlienModel {
-  const skenario = skenarioDariProduk(data?.produk);
+/**
+ * Satu klien per pekerjaan. data boleh kosong untuk pekerjaan uji argumen (Pembela dan Penguji tidak butuh data
+ * kasus); nama produk untuk skenario lalu diberikan lewat opsi.produk.
+ */
+export function buatKlienTiruan(
+  data: DataTiruan | null,
+  opsi: { jedaMs?: number; pekerjaan?: PekerjaanTiruan; produk?: string | null } = {},
+): KlienModel {
+  const skenario = skenarioDariProduk(opsi.produk ?? data?.produk);
+  const pekerjaan: PekerjaanTiruan = opsi.pekerjaan ?? (data ? "baru" : "argumen");
   const jeda = opsi.jedaMs ?? 1_500;
   let fotoSudahDibaca = false;
   return {
@@ -128,11 +170,18 @@ export function buatKlienTiruan(data: DataTiruan | null, opsi: { jedaMs?: number
       } catch {
         throw new GalatModel(null, "batas_waktu", "dibatalkan");
       }
-      if (skenario === "sibuk" || (skenario === "sibuk-setelah-foto" && fotoSudahDibaca)) {
-        throw new GalatModel(503, "api", "tiruan sibuk");
-      }
       const instruksi = typeof p.config.systemInstruction === "string" ? p.config.systemInstruction : "";
-      if (instruksi.startsWith("Kamu Pembela")) {
+      const peran = instruksi.startsWith("Kamu Pembela")
+        ? "pembela"
+        : instruksi.startsWith("Kamu Penguji")
+          ? "penguji"
+          : p.config.responseJsonSchema
+            ? "foto"
+            : "agen";
+      const aksi = aksiTiruan(skenario, pekerjaan, peran, fotoSudahDibaca);
+      if (aksi === "sibuk") throw new GalatModel(503, "api", "tiruan sibuk");
+      if (aksi === "tidak_sah") return jawabTeks(p.model, { tiruan: "jawaban tidak sah" });
+      if (peran === "pembela") {
         return jawabTeks(p.model, { ada_argumen: false, argumen: [], catatan: "Mode tiruan: argumen tidak disusun model." });
       }
       if (instruksi.startsWith("Kamu Penguji")) {

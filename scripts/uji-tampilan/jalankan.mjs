@@ -2,6 +2,7 @@
 // - dialog alat penutup foto di ponsel (320x568, 360x640, 375x667, 390x844, mendatar 667x375) dengan foto tegak
 //   dan mendatar: muat tanpa gulir, semua tombol terjangkau, seret sentuh tidak menggulir, latar terkunci;
 // - dialog di laptop/desktop, mouse, sentuh, dan keyboard sampai foto terunggah;
+// - lanjutan uji argumen setelah Lanjutkan pemeriksaan (scripts/uji-tampilan/lanjutan.mjs, 4 skenario tiruan);
 // - tautan privasi, ringkasan /privasi, dan semua halaman di 375/1024/1440/1920 tanpa gulir samping;
 // - pemeriksaan AI dengan KLIEN TIRUAN (tanpa Google): berjalan, halaman ditutup lalu dibuka lagi, gagal karena
 //   layanan sibuk, lalu dilanjutkan tanpa membaca foto ulang. Hanya jika server dev dijalankan dengan
@@ -22,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
+import { ujiLanjutan } from "./lanjutan.mjs";
 import { bacaSisa, buatPembersih, idKasusDariUrl, pasangPenghentian, tulisSisa } from "./pembersih.mjs";
 
 const PROYEK = fileURLToPath(new URL("../..", import.meta.url));
@@ -562,6 +564,9 @@ try {
       await potret('[aria-labelledby="judul-rencana"]', "pemeriksaan-lanjut-selesai");
     }
   }
+
+  // ---- Lanjutan uji argumen setelah Lanjutkan pemeriksaan (Pembela/Penguji gagal), 4 skenario tiruan, 375 dan 1440 ----
+  await ujiLanjutan({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
 
   await page.goto(`${BASE}/privasi`, { waitUntil: "networkidle2" });
   const ring = await page.$eval("[data-ringkasan-privasi]", (d) => [...d.querySelectorAll("dt")].map((x) => x.textContent.trim()));

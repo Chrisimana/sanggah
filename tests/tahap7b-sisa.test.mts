@@ -170,7 +170,7 @@ describe("7B sisa: mode AI tiruan tidak pernah aktif di produksi", () => {
   it("semua jalur tiruan di server lewat modeAiTiruan", () => {
     const src = baca("src/lib/server/pemeriksaan-ai.ts") + baca("src/lib/server/kasus-repo.ts");
     assert.doesNotMatch(src, /SANGGAH_AI_TIRUAN/);
-    assert.match(src, /if \(modeAiTiruan\(\)\) return buatKlienTiruan\(data\);/);
+    assert.match(src, /if \(modeAiTiruan\(\)\) return buatKlienTiruan\(data, tiruan\);/);
     assert.equal((src.match(/buatKlienTiruan\(/g) ?? []).length, 1);
   });
 });

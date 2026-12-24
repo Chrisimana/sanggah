@@ -10,7 +10,7 @@ import {
   type MasukanArgumen,
 } from "@/lib/agen/argumen";
 import { buatKlienGemini, type KlienModel } from "@/lib/agen/klien-model";
-import { buatKlienTiruan, modeAiTiruan } from "@/lib/agen/klien-tiruan";
+import { buatKlienTiruan, modeAiTiruan, type PekerjaanTiruan } from "@/lib/agen/klien-tiruan";
 import { batasPemeriksaanDariEnv, konfigurasiDariEnv, type KonfigurasiAgen } from "@/lib/agen/konfigurasi";
 import {
   GalatAgen,
@@ -441,8 +441,12 @@ async function simpanBacaFotoDb(pemeriksaanId: string, h: BacaFotoTersimpan) {
 }
 
 /** Klien model untuk satu pekerjaan: klien Gemini, atau klien tiruan di komputer pengembang. */
-function buatKlien(kunci: string | undefined, data: DataKasusAgen | null): KlienModel {
-  if (modeAiTiruan()) return buatKlienTiruan(data);
+function buatKlien(
+  kunci: string | undefined,
+  data: DataKasusAgen | null,
+  tiruan: { pekerjaan: PekerjaanTiruan; produk?: string | null },
+): KlienModel {
+  if (modeAiTiruan()) return buatKlienTiruan(data, tiruan);
   if (!kunci) throw new GalatAgen("layanan_ai");
   return buatKlienGemini(kunci);
 }
@@ -466,7 +470,7 @@ export async function jalankanPemeriksaanAi(pemeriksaanId: string): Promise<void
       p.pengamatanFoto && p.modelFoto ? { pengamatan: p.pengamatanFoto as PengamatanFoto, model: p.modelFoto } : null;
     const anggaran = buatAnggaran(cfg.maksPanggilan, cfg.maksUlangan, tersimpan ? 0 : cfg.maksUlanganFoto);
     const { data, barisBukti } = await muatDataAgen(p.kasusId);
-    const klien = buatKlien(process.env.GEMINI_API_KEY, data);
+    const klien = buatKlien(process.env.GEMINI_API_KEY, data, { pekerjaan: tersimpan ? "lanjutan" : "baru" });
     const hasil = await jalankanKoordinator(
       data,
       {
@@ -920,7 +924,11 @@ export async function jalankanLanjutanArgumen(pemeriksaanId: string): Promise<vo
   if (!p) return;
   let klien: KlienModel;
   try {
-    klien = buatKlien(process.env.GEMINI_API_KEY, null);
+    // Nama produk hanya dipakai klien tiruan untuk memilih skenario uji tampilan; klien Gemini tidak menerimanya.
+    const produk = modeAiTiruan()
+      ? ((await ambilDb().select({ produk: schema.kasus.produk }).from(schema.kasus).where(eq(schema.kasus.id, p.kasusId)))[0]?.produk ?? null)
+      : null;
+    klien = buatKlien(process.env.GEMINI_API_KEY, null, { pekerjaan: "argumen", produk });
   } catch {
     await tandaiArgumenGagal(pemeriksaanId, p.kasusId, p.sesiId, "layanan_ai").catch(() => {});
     return;

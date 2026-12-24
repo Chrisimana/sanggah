@@ -67,6 +67,14 @@ export function pesanGagalAi(kode: string | null, sekarang: Date = new Date()): 
 }
 
 /** Langkah berikutnya untuk seller setelah pemeriksaan gagal. Kosong bila pesan penyebab sudah memuatnya (kuota habis). */
+/** Penjelasan saat tombol lanjutan sudah dipakai satu kali (tampil menggantikan tombol). */
+export const TEKS_LANJUTAN_TERPAKAI =
+  "Lanjutkan pemeriksaan sudah dipakai satu kali untuk pemeriksaan ini, jadi tidak bisa dilanjutkan lagi.";
+export const TEKS_LANJUTAN_ARGUMEN_TERPAKAI =
+  "Lanjutkan uji argumen sudah dipakai satu kali untuk pemeriksaan ini, jadi tidak bisa dilanjutkan lagi.";
+export const LANGKAH_SETELAH_ARGUMEN_TERPAKAI =
+  "Hasil pemeriksaan foto dan syarat di bawah tetap bisa dipakai untuk keputusan Anda. Untuk mendapatkan argumen dan bantahan, jalankan pemeriksaan baru beberapa menit lagi; pemeriksaan baru memakai satu jatah pemeriksaan harian dan membaca foto lagi.";
+
 export function langkahGagalAi(kode: string | null, o: { bisaLanjut?: boolean } = {}): string {
   if (kode === "kuota_habis") return "";
   if (o.bisaLanjut) {

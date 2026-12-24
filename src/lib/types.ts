@@ -215,6 +215,8 @@ export interface Pemeriksaan {
   bisaLanjutkan?: boolean;
   /** Uji argumen gagal atau belum: bisa dilanjutkan sekali per baris (juga pada baris lanjutan pemeriksaan). */
   bisaLanjutkanArgumen?: boolean;
+  /** Baris ini hasil Lanjutkan pemeriksaan (lanjutan_dari terisi), jadi tidak bisa dilanjutkan sebagai pemeriksaan lagi. */
+  dariLanjutan?: boolean;
   /** Detik sejak pekerjaan dimulai saat halaman disusun server (hanya pemeriksaan yang berjalan). */
   detikBerjalan?: number | null;
 }
