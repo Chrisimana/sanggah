@@ -240,7 +240,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
           Hasil pemeriksaan ini simulasi contoh, bukan keluaran AI. Kasus contoh memakai ilustrasi, jadi tidak bisa diperiksa AI.
         </p>
       ) : (
-        <KeteranganAi p={p} />
+        <KeteranganAi p={p} contohAsli={kasus.contoh} />
       )}
       {argumenBerjalan && !kasus.contoh && <ProgresPemeriksaan key={`${p.id}-argumen`} kasus={kasus} awal={p} />}
       {ai && !kasus.contoh && (p.statusArgumen === "gagal" || p.statusArgumen === "belum") && <PesanGagalArgumen kasus={kasus} p={p} />}

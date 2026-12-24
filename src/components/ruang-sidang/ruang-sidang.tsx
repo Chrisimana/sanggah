@@ -8,6 +8,7 @@ import { ATURAN_SHOPEE, namaSyarat } from "@/data/aturan-shopee";
 import { LabelStatusKasus } from "@/components/situs/status";
 import type { Bukti, IdBukti, Kasus } from "@/lib/types";
 import { formatWaktu, sisaWaktu, WAKTU_SIMULASI } from "@/lib/waktu";
+import { InfoContohAsli, PemberitahuanSalinan } from "./contoh-asli";
 import { KonteksSorot, type NilaiSorot, type Rujukan } from "./konteks-sorot";
 import { HapusKasus } from "./hapus-kasus";
 import { PanelBukti } from "./panel-bukti";
@@ -106,8 +107,9 @@ export function RuangSidang({
     [terpilih, pilih, bukti, rujukan],
   );
 
-  // Kasus contoh memakai jam simulasi tetap; kasus pengunjung memakai jam server.
-  const sisa = sisaWaktu(kasus.batasBanding, kasus.contoh ? WAKTU_SIMULASI : waktuSekarang);
+  // Kasus contoh memakai jam tetap (jam simulasi, atau waktu pemeriksaan asli selesai); kasus pengunjung memakai jam server.
+  const asli = kasus.contoh && kasus.jenisContoh === "asli";
+  const sisa = sisaWaktu(kasus.batasBanding, kasus.contoh ? (kasus.waktuAcuan ?? WAKTU_SIMULASI) : waktuSekarang);
   const kedaluwarsa = kasus.kedaluwarsaPada ? sisaWaktu(kasus.kedaluwarsaPada, waktuSekarang) : null;
   // Server menyamarkan nomor telepon dan email sebelum menyimpan; beri tahu seller isian mana yang diubah.
   const disamarkan = isianKasusDisamarkan(kasus);
@@ -123,7 +125,7 @@ export function RuangSidang({
             <p className="flex items-center gap-2 text-kecil text-tinta-lembut">
               Ruang sidang
               <span className="border border-tinta-lembut px-1.5 font-bold">
-                {labelKasus(kasus.contoh)}
+                {labelKasus(kasus.contoh, kasus.jenisContoh)}
               </span>
             </p>
             <h1 className="text-besar sm:text-[2rem]">{kasus.judul}</h1>
@@ -138,7 +140,7 @@ export function RuangSidang({
             </div>
             <div>
               <dt className="text-tinta-lembut">
-                Sisa waktu banding{kasus.contoh ? " (jam simulasi)" : ""}
+                Sisa waktu banding{asli ? " (saat diperiksa)" : kasus.contoh ? " (jam simulasi)" : ""}
               </dt>
               <dd className={`angka font-bold ${sisa.mendesak ? "text-lemah" : ""}`}>
                 {sisa.teks}
@@ -168,6 +170,9 @@ export function RuangSidang({
             {kalimatDisamarkan(disamarkan)}
           </p>
         )}
+
+        <PemberitahuanSalinan kasus={kasus} />
+        {asli && <InfoContohAsli kasus={kasus} />}
 
         <RingkasanHasil kasus={kasus} />
 

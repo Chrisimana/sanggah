@@ -40,6 +40,17 @@ export const FOLDER_HASIL_ULANG_KEDUA = "uji-ai/2026-12-24_uji-ulang-kedua-setel
 export const KASUS_UJI_ULANG_KEDUA = ["K10", "K04", "K01"] as const;
 export const ANGGARAN_UJI_ULANG_KEDUA = { foto: 0, cadangan: 8, agen: 20 } as const;
 
+/**
+ * Tahap 8A: K08 dijalankan ulang SATU kali dengan versi sekarang untuk kasus contoh asli. Sama seperti uji ulang kedua,
+ * model foto utama dianggap kuotanya habis: maks 3 gemini-3.6-flash, maks 10 flash-lite, nol hydrogen (disepakati pemilik).
+ * Hanya gangguan teknis yang boleh diulang.
+ */
+export const JUDUL_CONTOH_K08 = "Jalankan ulang K08 untuk kasus contoh asli (versi sekarang)";
+export const BERKAS_BEKU_CONTOH_K08 = "uji-ai/2026-12-24_k08-contoh-asli_beku.md";
+export const FOLDER_HASIL_CONTOH_K08 = "uji-ai/2026-12-24_k08-contoh-asli_hasil";
+export const KASUS_CONTOH_K08 = ["K08"] as const;
+export const ANGGARAN_CONTOH_K08 = { foto: 0, cadangan: 3, agen: 10 } as const;
+
 /** Bagian yang berbeda antara putaran versi akhir dan uji ulang. */
 export interface VarianBeku {
   judul: string;
@@ -56,6 +67,12 @@ export const VARIAN_ULANG_KEDUA: VarianBeku = {
   kasus: KASUS_UJI_ULANG_KEDUA,
   catatan:
     "Model foto utama dianggap kuotanya habis: server dan skrip dijalankan dengan AI_BATAS_HARIAN yang mengisi batas hydrogen sama dengan pemakaian hari ini, sehingga gemini-3.6-flash langsung dipakai tanpa mencoba hydrogen.",
+};
+export const VARIAN_CONTOH_K08: VarianBeku = {
+  judul: JUDUL_CONTOH_K08,
+  anggaran: ANGGARAN_CONTOH_K08,
+  kasus: KASUS_CONTOH_K08,
+  catatan: VARIAN_ULANG_KEDUA.catatan,
 };
 
 /** Sumber yang ikut dibekukan: semua berkas agen, aturan, dan bagian server yang menjalankan pemeriksaan. */
@@ -143,7 +160,7 @@ export function bahanBekuAkhir(env: Record<string, string | undefined>, berkasKa
     JSON.stringify(skemaJsonPengamatanFoto(), null, 2),
     "```",
     "",
-    ...(varian === VARIAN_ULANG_KEDUA
+    ...(varian === VARIAN_ULANG_KEDUA || varian === VARIAN_CONTOH_K08
       ? [
           "## Instruksi pembaca foto tanpa foto pembanding (permintaan kecil)",
           "```",

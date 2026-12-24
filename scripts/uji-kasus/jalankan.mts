@@ -40,13 +40,16 @@ import {
   BERKAS_BEKU_AKHIR,
   BERKAS_BEKU_ULANG,
   BERKAS_BEKU_ULANG_KEDUA,
+  BERKAS_BEKU_CONTOH_K08,
   FOLDER_HASIL_AKHIR,
   FOLDER_HASIL_ULANG,
   FOLDER_HASIL_ULANG_KEDUA,
+  FOLDER_HASIL_CONTOH_K08,
   hashBekuAkhir,
   VARIAN_AKHIR,
   VARIAN_ULANG,
   VARIAN_ULANG_KEDUA,
+  VARIAN_CONTOH_K08,
 } from "./beku";
 import { laporanMarkdown, ringkas } from "./laporan";
 import { laporanVersiAkhir } from "./laporan-akhir";
@@ -76,15 +79,21 @@ const { values: a } = parseArgs({
     tampil: { type: "boolean" },
     "uji-ulang": { type: "boolean" },
     "uji-ulang-kedua": { type: "boolean" },
+    "contoh-k08": { type: "boolean" },
   },
 });
+const contohK08 = !!a["contoh-k08"];
 const ujiUlangKedua = !!a["uji-ulang-kedua"];
-const ujiUlang = !!a["uji-ulang"] || ujiUlangKedua;
-if (a["uji-ulang"] && ujiUlangKedua) throw new Error("Pilih salah satu: --uji-ulang atau --uji-ulang-kedua.");
-const varian = ujiUlangKedua ? VARIAN_ULANG_KEDUA : ujiUlang ? VARIAN_ULANG : VARIAN_AKHIR;
-const BERKAS_BEKU = ujiUlangKedua ? BERKAS_BEKU_ULANG_KEDUA : ujiUlang ? BERKAS_BEKU_ULANG : BERKAS_BEKU_AKHIR;
-const FOLDER_HASIL = ujiUlangKedua ? FOLDER_HASIL_ULANG_KEDUA : ujiUlang ? FOLDER_HASIL_ULANG : FOLDER_HASIL_AKHIR;
-const awalanTiruan = ujiUlangKedua
+const ujiUlang = !!a["uji-ulang"] || ujiUlangKedua || contohK08;
+if ([a["uji-ulang"], ujiUlangKedua, contohK08].filter(Boolean).length > 1) {
+  throw new Error("Pilih salah satu: --uji-ulang, --uji-ulang-kedua, atau --contoh-k08.");
+}
+const varian = contohK08 ? VARIAN_CONTOH_K08 : ujiUlangKedua ? VARIAN_ULANG_KEDUA : ujiUlang ? VARIAN_ULANG : VARIAN_AKHIR;
+const BERKAS_BEKU = contohK08 ? BERKAS_BEKU_CONTOH_K08 : ujiUlangKedua ? BERKAS_BEKU_ULANG_KEDUA : ujiUlang ? BERKAS_BEKU_ULANG : BERKAS_BEKU_AKHIR;
+const FOLDER_HASIL = contohK08 ? FOLDER_HASIL_CONTOH_K08 : ujiUlangKedua ? FOLDER_HASIL_ULANG_KEDUA : ujiUlang ? FOLDER_HASIL_ULANG : FOLDER_HASIL_AKHIR;
+const awalanTiruan = contohK08
+  ? "uji-ai/2026-12-24_k08-contoh-asli"
+  : ujiUlangKedua
   ? "uji-ai/2026-12-24_uji-ulang-kedua-setelah-perbaikan"
   : ujiUlang
     ? "uji-ai/2026-12-24_uji-ulang-setelah-perbaikan"

@@ -56,7 +56,8 @@ function TabelKasus({ daftar, sekarang, judul }: { daftar: RingkasanKasus[]; sek
       </thead>
       <tbody>
         {daftar.map((k) => {
-          const sisa = sisaWaktu(k.batasBanding, k.contoh ? WAKTU_SIMULASI : sekarang);
+          // Kasus contoh: jam tetap (jam simulasi, atau waktu pemeriksaan asli selesai).
+          const sisa = sisaWaktu(k.batasBanding, k.contoh ? (k.waktuAcuan ?? WAKTU_SIMULASI) : sekarang);
           const kedaluwarsa = k.kedaluwarsaPada ? sisaWaktu(k.kedaluwarsaPada, sekarang) : null;
           return (
             <tr
@@ -121,9 +122,22 @@ async function IsiDaftar() {
   const daftar = await bacaAman("daftarKasus", () => daftarKasusUntuk(sesiId));
   const sekarang = new Date().toISOString();
   const milik = daftar.filter((k) => !k.contoh);
-  const contoh = daftar.filter((k) => k.contoh);
+  const asli = daftar.filter((k) => k.contoh && k.jenisContoh === "asli");
+  const contoh = daftar.filter((k) => k.contoh && k.jenisContoh !== "asli");
   return (
     <>
+      {/* Hanya tampil bila kasus contoh asli ada di database (tahap 8B). */}
+      {asli.length > 0 && (
+        <section aria-labelledby="judul-asli" className="mt-8" data-daftar-contoh-asli>
+          <h2 id="judul-asli" className="text-besar">Kasus contoh dengan hasil AI asli</h2>
+          <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
+            Foto milik tim Sanggah, data pesanan buatan, hasil pemeriksaan ditulis layanan AI Google dan ditampilkan apa
+            adanya. Sisa waktu dihitung dari saat kasus diperiksa. Anda bisa mencoba memeriksa foto yang sama di kasus
+            Anda sendiri.
+          </p>
+          <TabelKasus daftar={asli} sekarang={sekarang} judul="Kasus contoh dengan hasil AI asli" />
+        </section>
+      )}
       <section aria-labelledby="judul-milik" className="mt-8">
         <h2 id="judul-milik" className="text-besar">Kasus Anda</h2>
         {milik.length === 0 ? (

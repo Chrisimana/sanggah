@@ -58,7 +58,7 @@ function BagianKasus({ r, saring, tingkat = 3 }: { r: RiwayatKasus; saring: Sari
         <LabelStatusKasus status={r.status} />
       </div>
       <p className="angka text-kecil text-tinta-lembut">
-        {r.nomorPesanan}. {labelKasus(r.contoh)}.
+        {r.nomorPesanan}. {labelKasus(r.contoh, r.jenisContoh)}.
       </p>
       {daftar.length === 0 ? (
         <p className="mt-3 text-kecil text-tinta-lembut">

@@ -325,7 +325,7 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
 
 // ---------- Hasil AI ----------
 
-export function KeteranganAi({ p }: { p: Pemeriksaan }) {
+export function KeteranganAi({ p, contohAsli = false }: { p: Pemeriksaan; contohAsli?: boolean }) {
   const model = [
     p.modelFoto && `foto: ${p.modelFoto}${p.modelFotoCadangan ? " (model cadangan)" : ""}`,
     p.model && `koordinasi: ${p.model}`,
@@ -336,7 +336,7 @@ export function KeteranganAi({ p }: { p: Pemeriksaan }) {
     <div className="border-l-4 border-penanda bg-penanda-muda px-3 py-2 text-kecil">
       <p>
         <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari
-        data kasus Anda. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
+        {contohAsli ? "foto dan data kasus contoh ini, ditampilkan apa adanya" : "data kasus Anda"}. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
       </p>
       {p.modelFotoCadangan && (
         <p data-model-cadangan className="mt-1">

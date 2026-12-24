@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
   // cacheComponents dimatikan: halaman kasus memakai cookie sesi sehingga selalu dinamis,
   // dan notFound() harus menghasilkan HTTP 404 sejak permintaan pertama.
   poweredByHeader: false,
+  // "Coba periksa sendiri dengan foto ini" membaca foto kasus contoh asli dari public/ di fungsi server.
+  outputFileTracingIncludes: {
+    "/api/kasus/*/salin": ["./public/kasus-asli/*.webp"],
+  },
   turbopack: {
     rules: {
       "*.css": {

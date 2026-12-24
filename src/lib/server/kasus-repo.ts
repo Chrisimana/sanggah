@@ -34,6 +34,10 @@ import { hitungIdentitas, skemaIdentitasTersimpan, tandaiKlaim } from "@/lib/age
 import { modeAiTiruan } from "@/lib/agen/klien-tiruan";
 import { bisaLanjutkanArgumen, bisaLanjutkanPemeriksaan } from "@/lib/status-pemeriksaan";
 import { susunCatatanRiwayat } from "@/lib/riwayat";
+import { kasusAsliDariSlug } from "@/data/kasus-asli";
+import { WAKTU_SIMULASI } from "@/lib/waktu";
+import { MAKS_KASUS_PER_SESI } from "./batas-kasus";
+import type { InfoHasilAsli, JenisContoh } from "@/lib/types";
 
 /**
  * Semua pembacaan kasus melewati syarat visibilitas di bawah:
@@ -42,9 +46,7 @@ import { susunCatatanRiwayat } from "@/lib/riwayat";
  */
 
 export const MAKS_FOTO = 6;
-export const MAKS_KASUS_PER_SESI = 5;
-export const MAKS_KASUS_AKTIF_GLOBAL = 100;
-export const UMUR_KASUS_JAM = 24;
+export { MAKS_KASUS_AKTIF_GLOBAL, MAKS_KASUS_PER_SESI, UMUR_KASUS_JAM } from "./batas-kasus";
 /** Reservasi unggah yang belum dikonfirmasi tetap dihitung selama ini. */
 export const UMUR_RESERVASI_MENIT = 60;
 
@@ -83,6 +85,9 @@ async function keadaanTampil(sesiId: string | null, kasusId: string) {
 export interface RingkasanKasus {
   id: string;
   contoh: boolean;
+  jenisContoh: JenisContoh | null;
+  /** Kasus contoh: acuan sisa waktu banding (jam simulasi, atau waktu pemeriksaan asli selesai). */
+  waktuAcuan: string | null;
   judul: string;
   nomorPesanan: string;
   kategori: KategoriRetur;
@@ -118,6 +123,8 @@ export async function daftarKasusUntuk(sesiId: string | null): Promise<Ringkasan
       return {
         id: idAlamat(k),
         contoh: k.contoh,
+        jenisContoh: k.jenisContoh,
+        waktuAcuan: waktuAcuanContoh(k, p),
         judul: k.judul,
         nomorPesanan: k.nomorPesanan,
         kategori: k.aturanId as KategoriRetur,
@@ -132,6 +139,19 @@ export async function daftarKasusUntuk(sesiId: string | null): Promise<Ringkasan
   );
 }
 
+/**
+ * Acuan sisa waktu banding kasus contoh: jam simulasi tetap, atau waktu pemeriksaan asli selesai (kasus contoh asli).
+ * NULL untuk kasus pengunjung (memakai jam server).
+ */
+function waktuAcuanContoh(
+  k: typeof kasus.$inferSelect,
+  p: Pick<typeof pemeriksaan.$inferSelect, "hasilContohAsli" | "selesaiPada"> | null | undefined,
+): string | null {
+  if (!k.contoh) return null;
+  if (k.jenisContoh === "asli") return p?.hasilContohAsli && p.selesaiPada ? p.selesaiPada.toISOString() : null;
+  return WAKTU_SIMULASI;
+}
+
 async function keBukti(b: typeof bukti.$inferSelect, milik = false): Promise<Kasus["bukti"][number]> {
   return {
     id: `B${b.nomor}` as IdBukti,
@@ -143,7 +163,8 @@ async function keBukti(b: typeof bukti.$inferSelect, milik = false): Promise<Kas
     sumber: b.sumber === "pembeli" ? "Pembeli" : "Seller",
     ilustrasi: (b.ilustrasi as Kasus["bukti"][number]["ilustrasi"]) ?? undefined,
     teksResi: b.teksResi ?? undefined,
-    url: b.kunciObjek ? await urlBaca(b.kunciObjek) : undefined,
+    // Foto kasus contoh asli: berkas statis tetap (bukan URL bertanda tangan).
+    url: b.kunciObjek ? await urlBaca(b.kunciObjek) : (b.berkasStatis ?? undefined),
     uuid: milik ? b.id : undefined,
   };
 }
@@ -184,6 +205,14 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
       .limit(1),
   ]);
   const milikSaya = !k.contoh && !!sesiId && k.sesiId === sesiId;
+  // Kasus salinan: judul dan alamat kasus contoh sumbernya (kasus contoh terlihat oleh semua).
+  const [sumberSalinan] = k.disalinDari
+    ? await db
+        .select({ id: kasus.id, slug: kasus.slug, judul: kasus.judul })
+        .from(kasus)
+        .where(and(eq(kasus.id, k.disalinDari), eq(kasus.contoh, true)))
+        .limit(1)
+    : [];
 
   const kodeBukti = new Map(barisBukti.map((b) => [b.id, `B${b.nomor}` as IdBukti]));
   // Hasil utama: pemeriksaan selesai terbaru. Pemeriksaan lebih baru yang berjalan atau gagal tampil terpisah.
@@ -242,6 +271,22 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
     klaimSeller: k.klaimSeller,
     fotoTerkunci: k.contoh || !!adaAi,
     aiTiruan: !k.contoh && modeAiTiruan(),
+    jenisContoh: k.jenisContoh,
+    waktuAcuan: waktuAcuanContoh(k, utama),
+    infoAsli: k.jenisContoh === "asli" ? infoHasilAsli(k, utama) : null,
+    disalinDari: sumberSalinan ? { id: idAlamat(sumberSalinan), judul: sumberSalinan.judul } : null,
+  };
+}
+
+/** Tanggal, model, dan catatan tim untuk kasus contoh asli. NULL bila hasil aslinya belum ada. */
+function infoHasilAsli(k: typeof kasus.$inferSelect, p: typeof pemeriksaan.$inferSelect | null | undefined): InfoHasilAsli | null {
+  if (!p?.hasilContohAsli || !p.selesaiPada) return null;
+  return {
+    tanggal: p.selesaiPada.toISOString(),
+    modelFoto: p.modelFoto,
+    modelFotoCadangan: adalahModelCadangan(p.modelFoto),
+    modelAgen: p.model,
+    catatanTim: (k.slug && kasusAsliDariSlug(k.slug)?.catatanTim) || null,
   };
 }
 
@@ -479,6 +524,7 @@ export async function riwayatPerKasus(sesiId: string | null, hanyaKasus?: string
         nomorPesanan: k.nomorPesanan,
         judul: k.judul,
         contoh: k.contoh,
+        jenisContoh: k.jenisContoh,
         status,
         catatan,
       };

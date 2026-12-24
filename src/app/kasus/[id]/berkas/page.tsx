@@ -100,6 +100,7 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
     (s) => `${namaSyarat(kasus.kategori, s.idSyarat)} (${s.status})`,
   );
   const fotoUrl = kasus.bukti.filter((b) => b.url);
+  const asli = kasus.contoh && kasus.jenisContoh === "asli";
   const tidakDipakai = (setuju.keputusan.argumen ?? []).filter((a) => !a.dipakai);
   const catatanPembela = p.catatanPembela !== null ? catatanPembelaTampil(p.catatanPembela, pembela.length).teks : null;
 
@@ -133,18 +134,18 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
         </div>
 
         <article
-          className={`berkas lembar mt-4 p-[var(--spacing-panel)] sm:p-8 print:border-0 print:p-0 ${kasus.contoh ? "berkas-contoh" : ""} ${usang ? "berkas-usang" : ""}`}
+          className={`berkas lembar mt-4 p-[var(--spacing-panel)] sm:p-8 print:border-0 print:p-0 ${kasus.contoh ? "berkas-contoh" : ""} ${asli ? "berkas-asli" : ""} ${usang ? "berkas-usang" : ""}`}
           aria-labelledby="judul-berkas"
         >
           <header className="border-b-2 border-tinta pb-3">
-            <p className="cap text-kecil">{kasus.contoh ? "SIMULASI. Bukan dokumen resmi Shopee." : "Bukan dokumen resmi Shopee."}</p>
+            <p className="cap text-kecil">{asli ? "CONTOH. Hasil AI asli. Bukan dokumen resmi Shopee." : kasus.contoh ? "SIMULASI. Bukan dokumen resmi Shopee." : "Bukan dokumen resmi Shopee."}</p>
             <h1 id="judul-berkas" className="text-besar sm:text-[2rem]">Berkas banding retur</h1>
             <p className="mt-1 text-kecil">
               Disusun Sanggah dari keputusan seller. Berkas ini tidak dikirim otomatis ke Shopee. Sanggah tidak berafiliasi
               dengan Shopee.
             </p>
             <p className="angka mt-1 text-kecil text-tinta-lembut">
-              {labelKasus(kasus.contoh)}. Disetujui seller{" "}
+              {labelKasus(kasus.contoh, kasus.jenisContoh)}. Disetujui seller{" "}
               {formatWaktu(setuju.keputusan.waktu)} WIB. Pemeriksaan: {p.sumber === "ai" ? "layanan AI Google" : "simulasi contoh"}.
             </p>
             {usang && (
@@ -293,7 +294,7 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
           </section>
 
           <footer className="mt-6 border-t-2 border-tinta pt-2 text-kecil">
-            {catatanBerkas(kasus.contoh)} Tidak berafiliasi dengan Shopee.
+            {catatanBerkas(kasus.contoh, kasus.jenisContoh)} Tidak berafiliasi dengan Shopee.
           </footer>
         </article>
 

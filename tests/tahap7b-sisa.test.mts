@@ -22,7 +22,8 @@ describe("7B sisa 1: log pembersihan hanya ditambah dan tidak menggagalkan pembe
   it("migrasi 0006 terdaftar di jurnal dan migrasi lama tidak disentuh", () => {
     const jurnal = JSON.parse(baca("drizzle/meta/_journal.json")) as { entries: { idx: number; tag: string }[] };
     assert.deepEqual(
-      jurnal.entries.map((e) => e.tag),
+      // Migrasi sesudahnya (0007 dan seterusnya) boleh ditambah; tujuh migrasi pertama tidak berubah.
+      jurnal.entries.slice(0, 7).map((e) => e.tag),
       ["0000_skema_awal", "0001_log_hanya_tambah", "0002_agen_foto_kuota", "0003_argumen_penguji", "0004_keputusan_argumen", "0005_kasus_asli", "0006_tahap7b_log_lanjutan"],
     );
   });

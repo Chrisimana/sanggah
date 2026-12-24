@@ -210,7 +210,8 @@
 
 /*
   Cetak berkas banding (A4). Tetap terbaca hitam putih: status selalu berupa teks, penanda bukti diberi bingkai.
-  Label di kotak tepi halaman (Chromium/Edge) dan nomor halaman. "Simulasi" HANYA untuk kasus contoh (berkas-contoh);
+  Label di kotak tepi halaman (Chromium/Edge) dan nomor halaman. "Simulasi" HANYA untuk kasus contoh simulasi (berkas-contoh);
+  kasus contoh asli (berkas-contoh berkas-asli) memakai "Contoh. Hasil AI asli";
   kasus pengguna memakai "Bukan dokumen resmi Shopee". Kepala dan kaki berkas juga menulis label yang sama.
 */
 @page berkas {
@@ -233,6 +234,36 @@
   @top-center {
     content: "SIMULASI. Berkas banding kasus contoh dari Sanggah, tidak dikirim ke Shopee.";
     font-size: 8pt;
+    color: #000;
+  }
+  @bottom-center {
+    content: "Halaman " counter(page) " dari " counter(pages);
+    font-size: 8pt;
+    color: #000;
+  }
+}
+/* Kasus contoh dengan hasil AI asli: bukan simulasi, tetapi tetap contoh (foto tim, data pesanan buatan). */
+@page berkas-contoh-asli {
+  size: A4;
+  margin: 18mm 14mm 18mm;
+  @top-center {
+    content: "CONTOH. Hasil AI asli, foto milik tim Sanggah, data pesanan buatan. Tidak dikirim ke Shopee.";
+    font-size: 8pt;
+    color: #000;
+  }
+  @bottom-center {
+    content: "Halaman " counter(page) " dari " counter(pages);
+    font-size: 8pt;
+    color: #000;
+  }
+}
+@page berkas-contoh-asli-usang {
+  size: A4;
+  margin: 18mm 14mm 18mm;
+  @top-center {
+    content: "CONTOH. BUKAN VERSI TERBARU: perlu ditinjau lagi.";
+    font-size: 8pt;
+    font-weight: 700;
     color: #000;
   }
   @bottom-center {
@@ -289,6 +320,12 @@
   }
   .berkas.berkas-contoh.berkas-usang {
     page: berkas-contoh-usang;
+  }
+  .berkas.berkas-contoh.berkas-asli {
+    page: berkas-contoh-asli;
+  }
+  .berkas.berkas-contoh.berkas-asli.berkas-usang {
+    page: berkas-contoh-asli-usang;
   }
   .berkas h1,
   .berkas h2 {

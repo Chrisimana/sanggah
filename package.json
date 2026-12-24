@@ -18,6 +18,7 @@
     "db:bersihkan": "tsx scripts/db-bersihkan.mts",
     "uji:kasus": "tsx scripts/uji-kasus/jalankan.mts",
     "uji:tampilan": "node scripts/uji-tampilan/jalankan.mjs",
+    "uji:contoh-asli": "node scripts/uji-tampilan/contoh-asli.mjs",
     "test": "tsx --test tests/*.test.mts"
   },
   "dependencies": {

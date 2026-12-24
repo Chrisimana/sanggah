@@ -198,7 +198,7 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
           Foto bukti <span className="angka font-normal text-tinta-lembut">({kasus.bukti.length})</span>
         </h3>
         <p className="mt-1 text-kecil text-tinta-lembut">
-          {kasus.contoh ? "Ilustrasi pengganti foto. " : ""}
+          {kasus.contoh && kasus.jenisContoh !== "asli" ? "Ilustrasi pengganti foto. " : ""}
           Pilih foto atau nomor bukti untuk melihat argumen yang merujuknya.
         </p>
         {kasus.bukti.length === 0 ? (

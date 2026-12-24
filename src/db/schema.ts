@@ -19,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 /**
- * Skema database Sanggah (sampai migrasi 0006: log pembersihan dan lanjutan pemeriksaan).
+ * Skema database Sanggah (sampai migrasi 0007: kasus contoh dengan hasil AI asli dan salinan kasus contoh).
  * Semua waktu bertipe timestamptz: Postgres menyimpannya dalam UTC.
  * Aturan Shopee TIDAK disimpan di sini; kasus hanya menyimpan aturan_id dan aturan_versi.
  */
@@ -44,6 +44,8 @@ export const kualitasBuktiEnum = pgEnum("kualitas_bukti", ["jelas", "buram"]);
 export const sumberBuktiEnum = pgEnum("sumber_bukti", ["seller", "pembeli"]);
 export const pengirimChatEnum = pgEnum("pengirim_chat", ["pembeli", "seller"]);
 export const sumberPemeriksaanEnum = pgEnum("sumber_pemeriksaan", ["simulasi", "ai"]);
+/** Migrasi 0007: jenis kasus contoh. simulasi = ilustrasi dan hasil tulisan tangan; asli = foto tim dan hasil AI asli. */
+export const jenisContohEnum = pgEnum("jenis_contoh", ["simulasi", "asli"]);
 export const statusPemeriksaanEnum = pgEnum("status_pemeriksaan", [
   "menunggu",
   "berjalan",
@@ -124,6 +126,10 @@ export const kasus = pgTable(
     dibuatPada: dibuatPada(),
     /** dibuat_pada + 24 jam untuk kasus pengunjung; NULL untuk kasus contoh. */
     kedaluwarsaPada: waktu("kedaluwarsa_pada"),
+    /** Migrasi 0007: wajib diisi untuk kasus contoh, NULL untuk kasus pengunjung. */
+    jenisContoh: jenisContohEnum("jenis_contoh"),
+    /** Migrasi 0007: kasus pengunjung yang disalin dari kasus contoh ("Coba periksa sendiri dengan foto ini"). */
+    disalinDari: uuid("disalin_dari").references((): AnyPgColumn => kasus.id, { onDelete: "set null" }),
   },
   (t) => [
     index("kasus_sesi_dibuat_idx").on(t.sesiId, t.dibuatPada),
@@ -138,6 +144,8 @@ export const kasus = pgTable(
     check("kasus_harga_cek", sql`${t.harga} IS NULL OR ${t.harga} >= 0`),
     check("kasus_klaim_seller_cek", sql`${t.klaimSeller} IS NULL OR char_length(${t.klaimSeller}) BETWEEN 1 AND 200`),
     check("kasus_nomor_bukti_terakhir_cek", sql`${t.nomorBuktiTerakhir} >= 0`),
+    check("kasus_jenis_contoh_cek", sql`${t.contoh} = (${t.jenisContoh} IS NOT NULL)`),
+    check("kasus_disalin_dari_cek", sql`${t.disalinDari} IS NULL OR NOT ${t.contoh}`),
   ],
 );
 
@@ -175,6 +183,8 @@ export const bukti = pgTable(
     kunciObjek: text("kunci_objek").unique(),
     /** Untuk bukti contoh: nama ilustrasi SVG pengganti foto. */
     ilustrasi: text("ilustrasi"),
+    /** Migrasi 0007: foto kasus contoh asli sebagai berkas statis, misalnya "/kasus-asli/tutup-botol-hilang-b1.webp". */
+    berkasStatis: text("berkas_statis"),
     teksResi: text("teks_resi"),
     tipeKonten: text("tipe_konten"),
     ukuranByte: integer("ukuran_byte"),
@@ -194,7 +204,12 @@ export const bukti = pgTable(
     check(
       "bukti_sah_cek",
       sql`(${t.status} = 'sah') = (${t.nomor} IS NOT NULL)
-        AND (${t.status} <> 'sah' OR ${t.kunciObjek} IS NOT NULL OR ${t.ilustrasi} IS NOT NULL)`,
+        AND (${t.status} <> 'sah' OR ${t.kunciObjek} IS NOT NULL OR ${t.ilustrasi} IS NOT NULL OR ${t.berkasStatis} IS NOT NULL)`,
+    ),
+    check(
+      "bukti_berkas_statis_cek",
+      sql`${t.berkasStatis} IS NULL
+        OR (${t.berkasStatis} ~ '^/kasus-asli/[a-z0-9-]{1,40}\\.webp$' AND ${t.kunciObjek} IS NULL AND ${t.kunciSementara} IS NULL)`,
     ),
     check("bukti_ukuran_cek", sql`${t.ukuranByte} IS NULL OR ${t.ukuranByte} > 0`),
   ],
@@ -252,6 +267,11 @@ export const pemeriksaan = pgTable(
      * dilanjutkan lagi sebagai pemeriksaan (diperiksa kode), tetapi uji argumennya boleh dilanjutkan sekali (kolom lanjutan).
      */
     lanjutanDari: uuid("lanjutan_dari").references((): AnyPgColumn => pemeriksaan.id, { onDelete: "cascade" }),
+    /**
+     * Migrasi 0007: hasil AI asli yang disalin ke kasus contoh (tanpa sesi, selesai). Hanya bisa dibaca; tidak pernah
+     * dijalankan, dilanjutkan, atau diubah oleh aplikasi.
+     */
+    hasilContohAsli: boolean("hasil_contoh_asli").notNull().default(false),
     dibuatPada: dibuatPada(),
     dimulaiPada: waktu("dimulai_pada"),
     /** Detak: diperbarui setiap langkah. Berjalan tanpa detak lebih dari 5 menit ditandai gagal. */
@@ -280,7 +300,12 @@ export const pemeriksaan = pgTable(
     uniqueIndex("pemeriksaan_lanjutan_dari_uq").on(t.lanjutanDari).where(sql`${t.lanjutanDari} IS NOT NULL`),
     check("pemeriksaan_lanjutan_dari_cek", sql`${t.lanjutanDari} IS NULL OR ${t.lanjutanDari} <> ${t.id}`),
     // Kasus contoh tidak bisa diperiksa AI: pemeriksaan AI selalu milik sesi.
-    check("pemeriksaan_ai_sesi_cek", sql`${t.sumber} <> 'ai' OR ${t.sesiId} IS NOT NULL`),
+    check("pemeriksaan_ai_sesi_cek", sql`${t.sumber} <> 'ai' OR ${t.sesiId} IS NOT NULL OR ${t.hasilContohAsli}`),
+    check(
+      "pemeriksaan_contoh_asli_cek",
+      sql`NOT ${t.hasilContohAsli}
+        OR (${t.sumber} = 'ai' AND ${t.sesiId} IS NULL AND ${t.status} = 'selesai' AND ${t.statusArgumen} = 'selesai')`,
+    ),
     // Pemeriksaan AI butuh persetujuan seller. Di migrasi 0002 dipasang NOT VALID agar 2 baris uji tahap 2
     // tanpa persetujuan dibiarkan apa adanya; pengecualian 'gagal' membuat baris itu tetap bisa ditandai gagal.
     check(

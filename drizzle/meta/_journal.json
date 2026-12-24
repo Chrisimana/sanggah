@@ -50,6 +50,13 @@
       "when": 1798082742807,
       "tag": "0006_tahap7b_log_lanjutan",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798126579389,
+      "tag": "0007_contoh_hasil_asli",
+      "breakpoints": true
     }
   ]
 }

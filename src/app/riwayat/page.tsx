@@ -17,7 +17,8 @@ export default async function HalamanRiwayat({ searchParams }: PageProps<"/riway
       <h1 className="text-judul">{hanya && daftar[0] ? `Riwayat ${daftar[0].nomorPesanan}` : "Riwayat"}</h1>
       <p className="mt-2 max-w-[var(--container-baca)] text-tinta-lembut">
         Jejak setiap kasus: langkah agen AI, hasil, tindakan sistem, keputusan Anda, dan perubahan teks argumen. Waktu dalam
-        WIB, terbaru di atas. Catatan hanya bisa ditambah, tidak bisa diubah. Catatan pada kasus contoh adalah simulasi.
+        WIB, terbaru di atas. Catatan hanya bisa ditambah, tidak bisa diubah. Catatan pada kasus contoh adalah simulasi
+        {daftar.some((r) => r.jenisContoh === "asli") ? ", kecuali langkah agen pada kasus contoh dengan hasil AI asli" : ""}.
       </p>
       {hanya && (
         <p className="mt-2">

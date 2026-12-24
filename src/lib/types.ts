@@ -239,6 +239,20 @@ export interface Pemeriksaan {
 }
 
 /** Kasus seperti yang dilihat satu pengunjung (hasil query dengan pemeriksaan kepemilikan). */
+/** Jenis kasus contoh (migrasi 0007): simulasi = ilustrasi dan hasil tulisan tangan; asli = foto tim dan hasil AI asli. */
+export type JenisContoh = "simulasi" | "asli";
+
+/** Keterangan hasil AI asli pada kasus contoh asli. Tanggal dan model dari baris pemeriksaan yang disalin. */
+export interface InfoHasilAsli {
+  /** Waktu pemeriksaan asli selesai (ISO). */
+  tanggal: string;
+  modelFoto: string | null;
+  modelFotoCadangan: boolean;
+  modelAgen: string | null;
+  /** Catatan tim, ditampilkan terpisah dari jawaban AI. */
+  catatanTim: string | null;
+}
+
 export interface Kasus {
   /** Id untuk alamat: slug untuk kasus contoh, uuid untuk kasus pengunjung. */
   id: string;
@@ -280,6 +294,14 @@ export interface Kasus {
   fotoTerkunci: boolean;
   /** Hanya di komputer pengembang (SANGGAH_AI_TIRUAN=1, bukan produksi): pemeriksaan memakai klien tiruan. */
   aiTiruan?: boolean;
+  /** Kasus contoh: simulasi atau asli. NULL untuk kasus pengunjung. */
+  jenisContoh?: JenisContoh | null;
+  /** Kasus contoh: waktu acuan sisa waktu banding (jam simulasi, atau waktu pemeriksaan asli selesai). */
+  waktuAcuan?: string | null;
+  /** Kasus contoh asli: tanggal, model, dan catatan tim. */
+  infoAsli?: InfoHasilAsli | null;
+  /** Kasus pengunjung yang disalin dari kasus contoh asli ("Coba periksa sendiri dengan foto ini"). */
+  disalinDari?: { id: string; judul: string } | null;
 }
 
 /** Langkah agen pada kasus contoh, dengan nama alat yang sama seperti agen asli. */
@@ -383,6 +405,7 @@ export interface RiwayatKasus {
   nomorPesanan: string;
   judul: string;
   contoh: boolean;
+  jenisContoh?: JenisContoh | null;
   status: StatusKasus;
   catatan: CatatanRiwayat[];
 }

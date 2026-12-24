@@ -33,7 +33,7 @@ export function sqlHasilContoh(k: KasusContoh, mode: ModeWaktu): string {
   const cte: string[] = [];
   cte.push(`k AS (
   SELECT id FROM kasus
-  WHERE slug = ${teks(k.id)} AND contoh = true
+  WHERE slug = ${teks(k.id)} AND contoh = true AND jenis_contoh = 'simulasi'
     AND NOT EXISTS (
       SELECT 1 FROM pemeriksaan x
       WHERE x.kasus_id = kasus.id AND x.sumber = 'simulasi' AND x.status_argumen = 'selesai'

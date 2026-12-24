@@ -81,3 +81,11 @@ export async function hapusObjek(kunci: string) {
   const { s3, bucket } = ambilStorage();
   await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: kunci }));
 }
+
+/** Tulis objek langsung dari server (salinan foto kasus contoh asli). Tidak pernah ada URL PUT untuk kunci ini. */
+export async function simpanObjek(kunci: string, isi: Uint8Array, tipeKonten: string) {
+  const { s3, bucket } = ambilStorage();
+  await s3.send(
+    new PutObjectCommand({ Bucket: bucket, Key: kunci, Body: isi, ContentType: tipeKonten, ContentLength: isi.byteLength }),
+  );
+}

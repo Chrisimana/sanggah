@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { z } from "zod";
 import { ambilDb, schema } from "@/db/klien";
@@ -14,18 +14,12 @@ import { MAKS_TEKS_ARGUMEN, teksSellerUntukDisimpan } from "@/lib/keputusan";
 import { ATURAN_SHOPEE, ATURAN_VERSI } from "@/data/aturan-shopee";
 import { DAFTAR_KEKUATAN, type KategoriRetur } from "@/lib/types";
 import { catatGalat, GalatPengguna, jalankanAksi, type HasilAksi } from "./galat";
-import {
-  cariBarisKasus,
-  MAKS_KASUS_AKTIF_GLOBAL,
-  MAKS_KASUS_PER_SESI,
-  UMUR_KASUS_JAM,
-} from "./kasus-repo";
+import { cariBarisKasus, UMUR_KASUS_JAM } from "./kasus-repo";
+import { kunciBatasKasusBaru, tambahHitunganKasus } from "./batas-kasus";
 import { keadaanKeputusan } from "./keputusan-repo";
 import { ambilSesiId, pastikanSesi } from "./sesi";
 import { ambilStorage } from "./storage";
 
-/** Kunci advisory global untuk batas 100 kasus pengunjung aktif. */
-const KUNCI_KUOTA_GLOBAL = 7_241_001;
 
 /** Nomor telepon dan email di teks bebas disamarkan SEBELUM batas panjang diperiksa dan sebelum disimpan. */
 const samarkan = (v: string) => samarkanKontak(v).teks;
@@ -138,23 +132,7 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
     const db = ambilDb();
     const id = await db.transaction(async (tx) => {
       // Batas global dikunci dengan advisory lock; batas per sesi dengan kunci baris sesi.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${KUNCI_KUOTA_GLOBAL})`);
-      const [s] = await tx.select().from(schema.sesi).where(eq(schema.sesi.id, sesiId)).for("update");
-      if (!s) throw new GalatPengguna("Sesi tidak ditemukan. Muat ulang halaman lalu coba lagi.");
-      if (s.jumlahKasusDibuat >= MAKS_KASUS_PER_SESI) {
-        throw new GalatPengguna(
-          `Batas ${MAKS_KASUS_PER_SESI} kasus baru untuk sesi ini sudah tercapai. Anda tetap bisa memakai kasus contoh.`,
-        );
-      }
-      const [aktif] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(schema.kasus)
-        .where(and(eq(schema.kasus.contoh, false), gt(schema.kasus.kedaluwarsaPada, sql`now()`)));
-      if ((aktif?.n ?? 0) >= MAKS_KASUS_AKTIF_GLOBAL) {
-        throw new GalatPengguna(
-          `Demo sedang penuh: sudah ada ${MAKS_KASUS_AKTIF_GLOBAL} kasus pengunjung aktif. Coba lagi beberapa jam lagi, atau pakai kasus contoh.`,
-        );
-      }
+      await kunciBatasKasusBaru(tx, sesiId);
       const [k] = await tx
         .insert(schema.kasus)
         .values({
@@ -184,10 +162,7 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
           .insert(schema.pesanChat)
           .values(d.chat.map((c, i) => ({ kasusId: k.id, urutan: i + 1, dari: c.dari, isi: c.isi })));
       }
-      await tx
-        .update(schema.sesi)
-        .set({ jumlahKasusDibuat: sql`${schema.sesi.jumlahKasusDibuat} + 1` })
-        .where(eq(schema.sesi.id, sesiId));
+      await tambahHitunganKasus(tx, sesiId);
       await tx.insert(schema.logAktivitas).values({
         kasusId: k.id,
         sesiId,

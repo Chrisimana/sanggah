@@ -34,6 +34,8 @@ for (const k of kasusContoh) {
       .values({
         slug: k.id,
         contoh: true,
+        // Seed hanya menulis kasus contoh simulasi; kasus contoh asli (tahap 8B) tidak pernah disentuh.
+        jenisContoh: "simulasi",
         aturanId: k.kategori,
         aturanVersi: ATURAN_VERSI,
         nomorPesanan: k.nomorPesanan,
