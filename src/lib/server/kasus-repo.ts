@@ -30,7 +30,7 @@ import { hitungStatusKasus } from "@/lib/keputusan";
 import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
 import { adalahModelCadangan, batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
-import { hitungIdentitas, skemaIdentitasTersimpan } from "@/lib/agen/periksa-foto";
+import { hitungIdentitas, skemaIdentitasTersimpan, tandaiKlaim } from "@/lib/agen/periksa-foto";
 import { modeAiTiruan } from "@/lib/agen/klien-tiruan";
 import { bisaLanjutkanArgumen, bisaLanjutkanPemeriksaan } from "@/lib/status-pemeriksaan";
 import { susunCatatanRiwayat } from "@/lib/riwayat";
@@ -321,14 +321,17 @@ export async function bangunPemeriksaan(
       .map((t) => ({ bukti: kode1(t.buktiId), kualitas: t.kualitas, terlihat: t.terlihat, tidakPasti: t.tidakPasti }))
       .filter((t): t is Pemeriksaan["temuanFoto"][number] => t.bukti !== null)
       .sort((a, b) => Number(a.bukti.slice(1)) - Number(b.bukti.slice(1))),
-    perbandingan: banding.map((c) => ({
-      jenis: c.jenis,
-      hal: c.hal,
-      hasil: c.hasil,
-      buktiAwal: kode1(c.buktiAwalId),
-      buktiRetur: kode1(c.buktiReturId),
-      keterangan: c.keterangan,
-    })),
+    perbandingan: tandaiKlaim(
+      banding.map((c) => ({
+        jenis: c.jenis,
+        hal: c.hal,
+        hasil: c.hasil,
+        buktiAwal: kode1(c.buktiAwalId),
+        buktiRetur: kode1(c.buktiReturId),
+        keterangan: c.keterangan,
+      })),
+      ai ? p.pengamatanFoto : null,
+    ),
     identitas: ai ? identitasDari(p.pengamatanFoto) : null,
     modelFotoCadangan: ai && adalahModelCadangan(p.modelFoto),
     fotoTambahan: fotoTambahanDari(p.pengamatanFoto),

@@ -21,8 +21,8 @@ export const metadata: Metadata = {
  *   "Lanjutkan uji argumen" hanya teks (argumen.ts); "Lanjutkan pemeriksaan" (lanjutkanPemeriksaan di
  *   src/lib/server/pemeriksaan-ai.ts) memakai persetujuan pemeriksaan asal, tidak mengirim foto (bacaFotoTersimpan di
  *   koordinator.ts), mengirim susunDataPesanan lagi beserta hasil baca foto tersimpan (isiAlatFoto), lalu Pembela/Penguji
- * - model foto cadangan: panggilModel di src/lib/agen/pemanggil.ts (sekali, hanya bila model foto utama sibuk atau
- *   kuota/gilirannya habis; permintaan sama, hanya nama model diganti), MODEL_FOTO_CADANGAN_DISETUJUI di konfigurasi.ts
+ * - model foto cadangan: panggilModel di src/lib/agen/pemanggil.ts (sekali, hanya bila model foto utama sibuk,
+ *   kuota/gilirannya habis, atau tidak menjawab dalam 90 detik; permintaan sama, hanya nama model diganti), MODEL_FOTO_CADANGAN_DISETUJUI di konfigurasi.ts
  * - hasil baca foto tersimpan: pemeriksaan.pengamatan_foto (simpanBacaFotoDb), ikut terhapus bersama kasus
  * - catatan pembersihan: tabel log_pembersihan (migrasi 0006), hanya waktu, sumber, jadwal, jumlah, kode galat
  * - wilayah: vercel.json (sin1); Neon dan bucket di ap-southeast-1
@@ -132,7 +132,8 @@ export default function HalamanPrivasi() {
               untuk mengembangkan produknya.
             </li>
             <li>
-              Bila model Gemini utama untuk membaca foto sedang sibuk atau kuotanya hari ini habis, foto dan data yang sama
+              Bila model Gemini utama untuk membaca foto sedang sibuk, kuotanya hari ini habis, atau tidak menjawab dalam
+              90 detik, foto dan data yang sama
               dikirim satu kali ke model Gemini cadangan, juga milik Google. Tidak ada data tambahan yang dikirim. Model yang
               membaca foto tercatat di hasil pemeriksaan.
             </li>

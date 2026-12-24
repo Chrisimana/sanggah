@@ -17,6 +17,9 @@ describe("7D 1: pembersihan kecil dilewati hanya di mode AI tiruan", () => {
     assert.equal(pembersihanKecilAktif({ NODE_ENV: "development" }), true);
     assert.equal(pembersihanKecilAktif({ NODE_ENV: "development", SANGGAH_AI_TIRUAN: "0" }), true);
     assert.equal(pembersihanKecilAktif({ NODE_ENV: "development", SANGGAH_AI_TIRUAN: "1" }), false);
+    // Uji kasus asli di server dev lokal: tanpa pembersihan kecil; di produksi variabel ini diabaikan.
+    assert.equal(pembersihanKecilAktif({ NODE_ENV: "development", SANGGAH_UJI_LOKAL: "1" }), false);
+    assert.equal(pembersihanKecilAktif({ NODE_ENV: "production", SANGGAH_UJI_LOKAL: "1" }), true);
   });
   it("buatKasus memakai penjaga itu; cron dan pembersihan manual tidak memakainya", () => {
     assert.match(baca("src/lib/server/aksi-kasus.ts"), /if \(pembersihanKecilAktif\(\)\) after\(bersihkanKecil\);/);

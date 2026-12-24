@@ -14,19 +14,34 @@ export const PESAN_MENUNGGU_GILIRAN = "Menunggu giliran";
 export const PESAN_PINDAH_CADANGAN = "Model foto utama sibuk, memakai model cadangan";
 export const PESAN_PINDAH_CADANGAN_KUOTA = "Kuota model foto utama hari ini habis, memakai model cadangan";
 export const PESAN_PINDAH_CADANGAN_GILIRAN = "Giliran model foto utama penuh, memakai model cadangan";
+export const PESAN_PINDAH_CADANGAN_LAMBAT = "Model foto utama tidak menjawab dalam 90 detik, memakai model cadangan";
+/** Model foto utama melewati batas waktu, tetapi sisa waktu pemeriksaan tidak cukup untuk model cadangan. */
+export const PESAN_CADANGAN_TIDAK_CUKUP_WAKTU =
+  "Model foto utama tidak menjawab dalam 90 detik. Sisa waktu tidak cukup untuk model cadangan, jadi pemeriksaan dihentikan";
+/** Model cadangan (dipakai karena model utama tidak bisa dipakai) juga melewati batas waktu. Tidak diulang lagi. */
+export const PESAN_CADANGAN_JUGA_LAMBAT = "Model cadangan juga tidak menjawab dalam batas waktu, jadi pemeriksaan dihentikan";
+
+/**
+ * Jawaban model foto utama perlu diperbaiki formatnya, tetapi model utama sibuk, melewati batas waktu, atau kuotanya
+ * habis: foto dibaca ulang SEKALI oleh model cadangan dengan permintaan awal (bukan percakapan perbaikan).
+ */
+export const PESAN_PERBAIKAN_CADANGAN =
+  "Jawaban pertama perlu diperbaiki, tetapi model foto utama tidak bisa dipakai. Foto dibaca ulang sekali oleh model cadangan";
 
 /** Mengapa model cadangan dipakai. Tidak pernah karena jawaban model utama ditolak. */
-export type AlasanCadangan = "sibuk" | "kuota_habis" | "antrean_penuh";
+export type AlasanCadangan = "sibuk" | "kuota_habis" | "antrean_penuh" | "batas_waktu";
 const PESAN_CADANGAN: Record<AlasanCadangan, string> = {
   sibuk: PESAN_PINDAH_CADANGAN,
   kuota_habis: PESAN_PINDAH_CADANGAN_KUOTA,
   antrean_penuh: PESAN_PINDAH_CADANGAN_GILIRAN,
+  batas_waktu: PESAN_PINDAH_CADANGAN_LAMBAT,
 };
 /** Keterangan untuk hasil, misalnya "model cadangan, karena model foto utama sedang sibuk". */
 export const KETERANGAN_CADANGAN: Record<AlasanCadangan, string> = {
   sibuk: "model cadangan, karena model foto utama sedang sibuk",
   kuota_habis: "model cadangan, karena kuota model foto utama hari ini habis",
   antrean_penuh: "model cadangan, karena giliran model foto utama penuh",
+  batas_waktu: "model cadangan, karena model foto utama tidak menjawab dalam 90 detik",
 };
 
 export type KodeGagal =
@@ -34,6 +49,8 @@ export type KodeGagal =
   | "antrean_penuh"
   | "sibuk"
   | "batas_waktu"
+  /** Model foto cadangan, yang dipakai karena model utama tidak bisa dipakai, juga melewati batas waktu permintaan. */
+  | "batas_waktu_cadangan"
   | "batas_panggilan"
   | "keluaran_tidak_sah"
   | "foto_tidak_tersedia"
@@ -120,6 +137,18 @@ export function hitungJeda(
   return Math.min(jeda, boleh);
 }
 
+/**
+ * Batas waktu satu permintaan: paling lama cfg.batasWaktuPermintaanMs (90 detik), tidak melewati sisa waktu, dan untuk
+ * model cadangan setelah batas waktu tidak melewati waktu yang boleh dipakainya. Paling sedikit 1 detik.
+ */
+export function batasPermintaanMs(
+  cfg: Pick<KonfigurasiAgen, "batasWaktuPermintaanMs">,
+  sisaWaktuMs: number,
+  batasCadanganMs: number = Number.POSITIVE_INFINITY,
+): number {
+  return Math.max(1_000, Math.min(cfg.batasWaktuPermintaanMs, sisaWaktuMs, batasCadanganMs));
+}
+
 /** Bagian port yang dibutuhkan untuk memanggil model. */
 export interface PortPanggil {
   klien: KlienModel;
@@ -161,31 +190,52 @@ export type JawabanPanggil = JawabanModel & {
 /**
  * Kirim satu permintaan. opsi.ulangan = permintaan ini sendiri adalah ulangan (perbaikan format atau revisi).
  * Coba ulang karena 429/5xx selalu memakai jatah ulangan model yang bersangkutan; jika jatah habis, galat "sibuk".
- * opsi.modelCadangan (hanya model foto, hanya bila aktif): dipakai SEKALI bila model utama sibuk (429/5xx) atau
- * kuota/gilirannya habis. Bila kuota harian model utama sudah habis menurut catatan (port.sisaHarian), cadangan langsung
- * dipakai tanpa mencoba model utama. Tidak pernah dipakai untuk mengulang jawaban yang tidak lolos pemeriksaan: jawaban
- * yang ditolak diperbaiki pemanggil dengan model yang menjawab (lihat koordinator).
+ * opsi.modelCadangan (hanya model foto, hanya bila aktif): dipakai SEKALI bila model utama sibuk (429/5xx),
+ * kuota/gilirannya habis, atau melewati batas waktu permintaan (90 detik). Untuk batas waktu, cadangan hanya dipakai
+ * bila opsi.sisaUntukCadangan() (waktu yang boleh dipakai cadangan setelah menyisakan waktu untuk penilaian syarat,
+ * Pembela, dan Penguji) minimal cfg.cadanganMinMs; permintaan cadangan itu lalu dibatasi ke waktu tersebut. Bila
+ * cadangan juga melewati batas waktu: galat "batas_waktu_cadangan", tanpa ulangan lagi. Bila kuota harian model
+ * utama sudah habis menurut catatan (port.sisaHarian), cadangan langsung dipakai tanpa mencoba model utama. Tidak
+ * pernah dipakai untuk mengulang jawaban yang tidak lolos pemeriksaan: jawaban yang ditolak diperbaiki pemanggil dengan
+ * model yang menjawab (lihat koordinator). Pengecualian satu-satunya: bila perbaikan format itu tidak bisa dikirim
+ * karena model utama sibuk, melewati batas waktu, atau kuotanya habis, foto dibaca ulang SEKALI oleh cadangan dengan
+ * permintaan awal (opsi.permintaanCadangan), bila waktunya cukup.
  */
 export async function panggilModel(
   ktx: KonteksPanggil,
   peran: "agen" | "foto",
   permintaan: PermintaanModel,
-  opsi: { ulangan?: boolean; modelCadangan?: string | null } = {},
+  opsi: {
+    ulangan?: boolean;
+    modelCadangan?: string | null;
+    sisaUntukCadangan?: () => number;
+    /**
+     * Hanya untuk perbaikan format jawaban model foto utama: permintaan awal (tanpa percakapan perbaikan) yang dikirim
+     * ke model cadangan bila model utama sibuk, melewati batas waktu, atau kuotanya habis. Pada mode ini cadangan hanya
+     * dipakai bila opsi.sisaUntukCadangan() minimal cfg.cadanganMinMs, dan permintaannya dibatasi ke waktu itu.
+     */
+    permintaanCadangan?: PermintaanModel;
+  } = {},
 ): Promise<JawabanPanggil> {
   const { port, anggaran: a, sinyal } = ktx;
   const cfg = port.konfigurasi;
   let ulangan = !!opsi.ulangan;
   let model = permintaan.model;
+  let kirimIni = permintaan;
   let cadangan = opsi.modelCadangan && opsi.modelCadangan !== model ? opsi.modelCadangan : null;
   let alasanCadangan: AlasanCadangan | null = null;
+  const perbaikan = !!opsi.permintaanCadangan;
+  // Perbaikan format: cadangan hanya bila sisa waktu cukup untuk cadangan dan langkah sesudahnya.
+  const waktuCukup = () => !perbaikan || (!!opsi.sisaUntukCadangan && opsi.sisaUntukCadangan() >= cfg.cadanganMinMs);
   const pindahKeCadangan = async (alasan: AlasanCadangan) => {
     model = cadangan!;
     cadangan = null;
     alasanCadangan = alasan;
-    await ktx.pesanLangkah(PESAN_CADANGAN[alasan]);
+    if (opsi.permintaanCadangan) kirimIni = opsi.permintaanCadangan;
+    await ktx.pesanLangkah(perbaikan ? PESAN_PERBAIKAN_CADANGAN : PESAN_CADANGAN[alasan]);
   };
   // Kuota harian model utama sudah habis menurut catatan: langsung cadangan, model utama tidak dicoba.
-  if (cadangan && port.sisaHarian && (await port.sisaHarian(model)) < 1) await pindahKeCadangan("kuota_habis");
+  if (cadangan && port.sisaHarian && waktuCukup() && (await port.sisaHarian(model)) < 1) await pindahKeCadangan("kuota_habis");
   for (let coba = 0; ; coba++) {
     if (ulangan ? sisaUlanganPeran(a, peran) <= 0 : a.utama >= a.maksUtama) throw new GalatAgen("batas_panggilan");
     if (sinyal.aborted || ktx.sisaWaktu() < 3_000) throw new GalatAgen("batas_waktu");
@@ -193,7 +243,7 @@ export async function panggilModel(
       await port.jatah(model, () => ktx.pesanLangkah(PESAN_MENUNGGU_GILIRAN), sinyal);
     } catch (e) {
       // Kuota harian atau giliran per menit model utama habis: pindah ke cadangan tanpa memakai jatah.
-      if (cadangan && e instanceof GalatAgen && (e.kode === "kuota_habis" || e.kode === "antrean_penuh")) {
+      if (cadangan && e instanceof GalatAgen && (e.kode === "kuota_habis" || e.kode === "antrean_penuh") && waktuCukup()) {
         await pindahKeCadangan(e.kode);
         continue;
       }
@@ -203,8 +253,14 @@ export async function panggilModel(
     else a.utama++;
     const t0 = port.sekarang();
     try {
-      const waktuPermintaan = AbortSignal.timeout(Math.max(1_000, Math.min(cfg.batasWaktuPermintaanMs, ktx.sisaWaktu())));
-      const j = await port.klien.kirim({ ...permintaan, model }, AbortSignal.any([sinyal, waktuPermintaan]));
+      // Cadangan setelah batas waktu: dibatasi ke waktu yang boleh dipakai, agar langkah berikutnya tetap punya waktu.
+      // Perbaikan format oleh cadangan juga dibatasi, apa pun alasannya.
+      const batasCadangan =
+        (alasanCadangan === "batas_waktu" || (alasanCadangan && perbaikan)) && opsi.sisaUntukCadangan
+          ? opsi.sisaUntukCadangan()
+          : Number.POSITIVE_INFINITY;
+      const waktuPermintaan = AbortSignal.timeout(batasPermintaanMs(cfg, ktx.sisaWaktu(), batasCadangan));
+      const j = await port.klien.kirim({ ...kirimIni, model }, AbortSignal.any([sinyal, waktuPermintaan]));
       await ktx.catatPanggilan({
         peran,
         model,
@@ -226,11 +282,28 @@ export async function panggilModel(
         token: { masuk: 0, keluar: 0, pikir: 0 },
         ulangan,
       });
-      if (g.jenis === "batas_waktu" || sinyal.aborted) throw new GalatAgen("batas_waktu");
+      if (sinyal.aborted) throw new GalatAgen("batas_waktu");
+      if (g.jenis === "batas_waktu") {
+        // Batas waktu satu permintaan (bukan batas waktu seluruh pemeriksaan).
+        if (alasanCadangan) {
+          // Yang melewati batas adalah model cadangan: berhenti, tidak diulang lagi.
+          await ktx.pesanLangkah(PESAN_CADANGAN_JUGA_LAMBAT);
+          throw new GalatAgen("batas_waktu_cadangan");
+        }
+        if (cadangan && opsi.sisaUntukCadangan && sisaUlanganPeran(a, peran) > 0) {
+          if (opsi.sisaUntukCadangan() >= cfg.cadanganMinMs) {
+            ulangan = true;
+            await pindahKeCadangan("batas_waktu");
+            continue;
+          }
+          await ktx.pesanLangkah(PESAN_CADANGAN_TIDAK_CUKUP_WAKTU);
+        }
+        throw new GalatAgen("batas_waktu");
+      }
       const bisaUlang = g.status !== null && STATUS_COBA_ULANG.has(g.status);
       if (bisaUlang && sisaUlanganPeran(a, peran) > 0) {
         ulangan = true;
-        if (cadangan) {
+        if (cadangan && waktuCukup()) {
           // Model utama sibuk: coba sekali dengan model cadangan, tanpa jeda.
           await pindahKeCadangan("sibuk");
           continue;

@@ -402,6 +402,7 @@ export const PESAN_GAGAL_LOG: Record<KodeGagal | "macet" | "galat_internal", str
   antrean_penuh: "giliran layanan AI tidak didapat dalam 60 detik",
   sibuk: "layanan AI sibuk",
   batas_waktu: "melewati batas waktu",
+  batas_waktu_cadangan: "model foto cadangan juga melewati batas waktu",
   batas_panggilan: "mencapai batas permintaan ke layanan AI",
   keluaran_tidak_sah: "jawaban layanan AI tidak lolos pemeriksaan",
   foto_tidak_tersedia: "foto tidak bisa dibaca dari penyimpanan",
@@ -480,7 +481,7 @@ export async function jalankanPemeriksaanAi(pemeriksaanId: string): Promise<void
         anggaran,
         simpanBacaFoto: (h) => simpanBacaFotoDb(pemeriksaanId, h),
       },
-      { bacaFotoTersimpan: tersimpan },
+      { bacaFotoTersimpan: tersimpan, mulaiPekerjaanMs: mulaiMs },
     );
     await simpanHasil(pemeriksaanId, p.kasusId, p.sesiId, hasil, barisBukti);
     info = null; // Koordinator selesai: kegagalan berikutnya hanya menyangkut uji argumen.

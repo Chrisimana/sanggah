@@ -112,7 +112,7 @@ async function jalankanSkenario(c, s) {
       } else {
         cek(
           `${w}: keterangan model cadangan tampil di hasil`,
-          !!d.cadangan && /\(model cadangan\)/.test(d.keterangan) && /model cadangan karena model foto utama sedang sibuk atau kuotanya/.test(d.cadangan),
+          !!d.cadangan && /\(model cadangan\)/.test(d.keterangan) && /model cadangan karena model foto utama sedang sibuk, kuotanya hari ini habis, atau tidak menjawab dalam 90 detik/.test(d.cadangan),
           (d.cadangan ?? "tidak ada (periksa GEMINI_MODEL_FOTO_CADANGAN di .env.local)").slice(0, 160),
         );
         cek(`${w}: langkah membaca foto menyebut model cadangan dan alasannya`, /model cadangan, karena model foto utama sedang sibuk/.test(d.langkahFoto), d.langkahFoto.replace(/\s+/g, " ").slice(0, 200));

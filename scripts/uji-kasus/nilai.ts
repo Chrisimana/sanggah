@@ -5,8 +5,15 @@
 import { KATA_TERLARANG } from "../../src/lib/agen/pemanggil";
 import type { Arah, Kekuatan, KunciKasus } from "./muat";
 
+/** Permintaan per model: foto = model foto utama, cadangan = model foto cadangan, agen = model teks. */
+export interface Permintaan {
+  foto: number;
+  cadangan: number;
+  agen: number;
+}
+
 /** Kode gagal yang dianggap gangguan teknis. Hanya ini yang boleh diulang, satu kali. */
-export const KODE_TEKNIS = new Set(["sibuk", "batas_waktu", "antrean_penuh", "macet", "layanan_ai", "jaringan", "galat_internal"]);
+export const KODE_TEKNIS = new Set(["sibuk", "batas_waktu", "batas_waktu_cadangan", "antrean_penuh", "macet", "layanan_ai", "jaringan", "galat_internal"]);
 
 /** Hasil mentah satu pemeriksaan, dari pelaksana (browser + database) atau tiruan. */
 export interface HasilMentah {
@@ -24,7 +31,11 @@ export interface HasilMentah {
   /** Nomor bukti sah pada kasus. */
   buktiSah: number[];
   durasiMs: number;
-  permintaan: { foto: number; agen: number };
+  permintaan: Permintaan;
+  /** Model foto yang membaca foto (NULL bila foto belum terbaca). */
+  modelFoto?: string | null;
+  /** Rincian lengkap dari database (hanya pelaksana browser): bacaan, syarat, argumen, langkah, panggilan. */
+  rincian?: unknown;
   /** Hanya pelaksana asli: id kasus dan pemeriksaan di database, untuk membaca ulang hasil (hanya baca). */
   kasusId?: string;
   pemeriksaanId?: string;
@@ -41,7 +52,7 @@ export interface Penilaian {
   alasanSalah: string[];
   kodeGalat: string | null;
   durasiMs: number;
-  permintaan: { foto: number; agen: number };
+  permintaan: Permintaan;
 }
 
 export const POLA_TUDUHAN =

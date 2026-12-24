@@ -34,6 +34,7 @@ import {
   LANGKAH_SETELAH_ARGUMEN_TERPAKAI,
 } from "@/lib/pesan-ai";
 import { gabungLangkahUlang } from "@/lib/langkah-ulang";
+import { kalimatKlaim } from "@/lib/agen/arah";
 import type { Bukti, IdBukti, Kasus, KategoriRetur, LangkahAgen, Pemeriksaan } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
@@ -337,6 +338,15 @@ export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Buk
   );
   const temuan = new Map(p.temuanFoto.map((t) => [nomorDari(t.bukti), t]));
   const belum = nomorBelumDibaca(foto).map((n) => `B${n}` as IdBukti);
+  // Catatan klaim dihitung kode dari perbandingan bertanda klaim (sama dengan kalimat di alasan).
+  const catatanKlaim = p.arah
+    ? kalimatKlaim(
+        kategori,
+        p.perbandingan.map((c) => ({ ...c, bukti_awal: c.buktiAwal, bukti_retur: c.buktiRetur })),
+        p.arah,
+        p.identitas ?? null,
+      )
+    : null;
   return (
     <>
       {belum.length > 0 && (
@@ -355,6 +365,11 @@ export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Buk
             Dihitung sistem dari {p.identitas ? "identitas barang dan perbandingan foto" : "perbandingan foto"} di bawah,
             terhadap alasan banding Anda.
           </p>
+          {catatanKlaim && (
+            <p role="note" data-catatan-klaim className="mt-2 max-w-[var(--container-baca)] border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
+              {catatanKlaim}
+            </p>
+          )}
         </section>
       )}
 
@@ -435,6 +450,7 @@ export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Buk
                 <div>
                   <p className="font-bold">
                     {LABEL_JENIS_BANDING[c.jenis]}: {c.hal}
+                    {c.diklaim && <span className="ml-1 font-normal text-kecil text-tinta-lembut">(disebut di klaim Anda)</span>}
                   </p>
                   <p className="text-kecil text-tinta-lembut">{c.keterangan}</p>
                 </div>

@@ -23,6 +23,8 @@ import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } 
  *   [tiruan:barang-berbeda]      semua berhasil; pembaca foto menilai barang di foto retur berbeda (warna).
  *   [tiruan:cadangan]            permintaan foto pertama dijawab 503, jadi model foto cadangan (bila aktif) yang
  *                               membaca foto; sisanya berhasil.
+ *   [tiruan:argumen]             semua berhasil; Pembela menyusun tiga argumen dan Penguji menilainya bertahan, lemah,
+ *                               dan gugur, masing-masing dengan Celah dan Penilaian (untuk uji tampilan argumen).
  *   tanpa penanda                semua permintaan berhasil.
  */
 
@@ -39,6 +41,7 @@ export const SKENARIO_TIRUAN = [
   "sibuk",
   "barang-berbeda",
   "cadangan",
+  "argumen",
 ] as const;
 export type SkenarioTiruan = "berhasil" | (typeof SKENARIO_TIRUAN)[number];
 export type PekerjaanTiruan = "baru" | "lanjutan" | "argumen";
@@ -55,7 +58,7 @@ export function aksiTiruan(
   peran: "agen" | "foto" | "pembela" | "penguji",
   fotoSudahDibaca: boolean,
 ): "jawab" | "sibuk" | "tidak_sah" {
-  if (skenario === "berhasil" || skenario === "barang-berbeda" || skenario === "cadangan") return "jawab";
+  if (skenario === "berhasil" || skenario === "barang-berbeda" || skenario === "cadangan" || skenario === "argumen") return "jawab";
   if (skenario === "sibuk") return "sibuk";
   if (pekerjaan === "baru") return fotoSudahDibaca ? "sibuk" : "jawab";
   if (pekerjaan === "lanjutan") {
@@ -166,6 +169,74 @@ export function nilaiTiruan(kategori: KategoriRetur) {
   };
 }
 
+/** Data yang dikirim ke Pembela/Penguji (lihat dataUntukModel di argumen.ts), dibaca kembali dari permintaan. */
+function dataArgumen(p: PermintaanModel): {
+  bukti?: { nomor: string; jenis: string; status_baca: string }[];
+  syarat?: { kode: string; status: string }[];
+  argumen_pembela?: { kode: string }[];
+} {
+  const teks = p.contents[0]?.parts?.[0]?.text ?? "{}";
+  try {
+    return JSON.parse(teks);
+  } catch {
+    return {};
+  }
+}
+
+/** Skenario argumen: tiga argumen Pembela yang merujuk foto packing dan foto retur yang terbaca. */
+export function pembelaTiruanArgumen(p: PermintaanModel) {
+  const d = dataArgumen(p);
+  const terbaca = (d.bukti ?? []).filter((b) => b.status_baca === "terbaca");
+  const awal = terbaca.find((b) => b.jenis === "packing")?.nomor;
+  const retur = terbaca.find((b) => b.jenis === "barang_retur")?.nomor;
+  if (!awal || !retur) return { ada_argumen: false, argumen: [], catatan: "Mode tiruan: foto packing atau foto retur tidak ada." };
+  return {
+    ada_argumen: true,
+    argumen: [
+      { isi: `Badan barang di foto packing ${awal} dan foto retur ${retur} tampak utuh dengan bentuk yang sama.`, bukti: [awal, retur] },
+      { isi: `Foto retur ${retur} memperlihatkan paket retur yang diterima seller beserta isinya.`, bukti: [retur] },
+      { isi: `Kemasan luar di foto retur ${retur} tampak masih tersegel rapat seperti saat dikirim.`, bukti: [retur] },
+    ],
+    catatan: "Mode tiruan: argumen disusun klien tiruan untuk uji tampilan, bukan oleh layanan AI.",
+  };
+}
+
+/** Skenario argumen: bantahan bertahan, lemah, dan gugur, masing-masing dengan celah dan penilaian. */
+export function pengujiTiruanArgumen(p: PermintaanModel) {
+  const d = dataArgumen(p);
+  const retur = (d.bukti ?? []).find((b) => b.jenis === "barang_retur" && b.status_baca === "terbaca")?.nomor;
+  const awal = (d.bukti ?? []).find((b) => b.jenis === "packing" && b.status_baca === "terbaca")?.nomor;
+  const kurang = (d.syarat ?? []).find((s) => s.status !== "Terpenuhi")?.kode;
+  const kode = new Set((d.argumen_pembela ?? []).map((a) => a.kode));
+  const isi = [
+    {
+      kode: "P1",
+      status: "bertahan",
+      celah: "Sisi bawah tidak difoto dari dekat, jadi goresan kecil di sana belum bisa disingkirkan.",
+      alasan: "Dua foto memperlihatkan bentuk dan permukaan yang cocok tanpa retak.",
+      bukti: [awal, retur].filter(Boolean),
+      syarat_kurang: [],
+    },
+    {
+      kode: "P2",
+      status: "lemah",
+      celah: "Penerimaan paket belum terbukti tanpa foto kemasan saat pertama kali dibuka.",
+      alasan: "Isi paket terlihat, tetapi bukti kemasan saat diterima masih kurang.",
+      bukti: [retur].filter(Boolean),
+      syarat_kurang: kurang ? [kurang] : [],
+    },
+    {
+      kode: "P3",
+      status: "gugur",
+      celah: "Selotip di sudut kanan terlihat sudah terbuka, berlawanan dengan pernyataan segel rapat.",
+      alasan: "Foto itu sendiri memperlihatkan selotip yang terbuka, jadi pernyataan segel tidak cocok.",
+      bukti: [retur].filter(Boolean),
+      syarat_kurang: [],
+    },
+  ].filter((b) => kode.has(b.kode));
+  return { bantahan: isi, risiko: "Mode tiruan: risiko disusun klien tiruan untuk uji tampilan." };
+}
+
 const tidur = (ms: number, sinyal?: AbortSignal) =>
   new Promise<void>((selesai, gagal) => {
     if (sinyal?.aborted) return gagal(Object.assign(new Error("dibatalkan"), { name: "TimeoutError" }));
@@ -210,9 +281,11 @@ export function buatKlienTiruan(
       if (aksi === "sibuk") throw new GalatModel(503, "api", "tiruan sibuk");
       if (aksi === "tidak_sah") return jawabTeks(p.model, { tiruan: "jawaban tidak sah" });
       if (peran === "pembela") {
+        if (skenario === "argumen") return jawabTeks(p.model, pembelaTiruanArgumen(p));
         return jawabTeks(p.model, { ada_argumen: false, argumen: [], catatan: "Mode tiruan: argumen tidak disusun model." });
       }
       if (instruksi.startsWith("Kamu Penguji")) {
+        if (skenario === "argumen") return jawabTeks(p.model, pengujiTiruanArgumen(p));
         return jawabTeks(p.model, { bantahan: [], risiko: "Mode tiruan: risiko tidak dinilai model." });
       }
       if (p.config.responseJsonSchema) {

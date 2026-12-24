@@ -35,7 +35,7 @@ export function teksLamaBerjalan(detik: number): string {
 export const BUKAN_KARENA_FOTO = "Ini bukan karena foto Anda.";
 
 /** Kode galat yang berasal dari layanan AI, bukan dari foto. */
-const GALAT_LAYANAN = new Set(["sibuk", "antrean_penuh", "batas_waktu", "batas_panggilan", "keluaran_tidak_sah", "layanan_ai", "macet"]);
+const GALAT_LAYANAN = new Set(["sibuk", "antrean_penuh", "batas_waktu", "batas_waktu_cadangan", "batas_panggilan", "keluaran_tidak_sah", "layanan_ai", "macet"]);
 
 /**
  * Penyebab kegagalan pemeriksaan AI dalam bahasa sederhana. Tidak pernah menampilkan galat mentah.
@@ -50,7 +50,9 @@ export function pesanGagalAi(kode: string | null, sekarang: Date = new Date()): 
     case "sibuk":
       return `Layanan AI Google sedang sibuk dan belum menjawab setelah dicoba beberapa kali. ${BUKAN_KARENA_FOTO}`;
     case "batas_waktu":
-      return `Layanan AI terlalu lama menjawab, jadi pemeriksaan melewati batas waktu 4 menit. ${BUKAN_KARENA_FOTO}`;
+      return `Layanan AI terlalu lama menjawab, jadi pemeriksaan dihentikan karena melewati batas waktu. ${BUKAN_KARENA_FOTO}`;
+    case "batas_waktu_cadangan":
+      return `Model foto utama tidak bisa dipakai, dan model foto cadangan juga tidak menjawab dalam batas waktu. Pemeriksaan dihentikan dan tidak diulang otomatis. ${BUKAN_KARENA_FOTO}`;
     case "batas_panggilan":
       return `Pemeriksaan mencapai batas permintaan ke layanan AI, biasanya karena layanan sibuk atau jawaban AI perlu diperbaiki. ${BUKAN_KARENA_FOTO}`;
     case "keluaran_tidak_sah":
@@ -115,7 +117,7 @@ export const SARAN_CEK_KATEGORI =
 
 /** Keterangan bila foto dibaca model cadangan. */
 export const TEKS_MODEL_CADANGAN =
-  "Foto dibaca model cadangan karena model foto utama sedang sibuk atau kuotanya hari ini habis. Alasannya tercatat di langkah membaca foto.";
+  "Foto dibaca model cadangan karena model foto utama sedang sibuk, kuotanya hari ini habis, atau tidak menjawab dalam 90 detik. Alasannya tercatat di langkah membaca foto.";
 
 export const LABEL_HASIL_BANDING = {
   sama: "Sama",

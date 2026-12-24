@@ -333,7 +333,7 @@ describe("7E 1: model foto cadangan gemini-3.6-flash aktif", () => {
     assert.equal(c.batasWaktuTotalMs, 240_000);
     assert.equal(c.batasWaktuPermintaanMs, 90_000);
     // Batas waktu permintaan dipotong ke sisa waktu, juga untuk permintaan ke cadangan.
-    assert.match(baca("src/lib/agen/pemanggil.ts"), /Math\.min\(cfg\.batasWaktuPermintaanMs, ktx\.sisaWaktu\(\)\)/);
+    assert.match(baca("src/lib/agen/pemanggil.ts"), /batasPermintaanMs\(cfg, ktx\.sisaWaktu\(\), batasCadangan\)/);
   });
   it("kuota harian diperiksa sebelum menunggu giliran per menit", () => {
     const s = baca("src/lib/server/kuota-ai.ts");

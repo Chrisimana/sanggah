@@ -94,9 +94,12 @@ export const JEDA_LOG_TOLAK_MENIT = 60;
  * Pembersihan kecil saat kasus dibuat (after di buatKasus) dilewati ketika mode AI tiruan aktif: uji tampilan lokal
  * memakai database yang sama dengan produksi dan tidak boleh menghapus kasus pengunjung lain. modeAiTiruan selalu
  * false di produksi (NODE_ENV=production), jadi di produksi dan mode biasa pembersihan kecil tetap berjalan.
+ * SANGGAH_UJI_LOKAL=1 (hanya di luar produksi) juga melewatinya: uji kasus asli di server dev lokal memakai Google
+ * sungguhan tetapi tidak boleh menghapus kasus pengunjung lain. Di produksi variabel ini diabaikan.
  */
 export function pembersihanKecilAktif(env: Record<string, string | undefined> = process.env): boolean {
-  return !modeAiTiruan(env);
+  if (env.NODE_ENV === "production") return true;
+  return !modeAiTiruan(env) && env.SANGGAH_UJI_LOKAL !== "1";
 }
 
 export type TulisLogPembersihan = (nilai: ReturnType<typeof nilaiLogPembersihan>, batasiTolak: boolean) => Promise<void>;

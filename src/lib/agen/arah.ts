@@ -18,8 +18,14 @@ export const LABEL_ARAH: Record<ArahTemuan, string> = {
 
 /**
  * Aturan per kategori:
- * - tidak-lengkap: mendukung jika ada kelengkapan atau jumlah (foto awal dibanding foto retur) yang berbeda;
- *   bertentangan jika semuanya sama; selain itu belum_pasti.
+ * - tidak-lengkap, berurutan:
+ *   1. ada kelengkapan atau jumlah (foto awal dibanding foto retur) yang jelas berbeda: mendukung (bila bagian itu
+ *      bukan yang disebut klaim, seller diberi tahu lewat kalimatKlaim);
+ *   2. klaim menyebut bagian tertentu (perbandingan bertanda diklaim) dan semuanya jelas ada: bertentangan, walaupun
+ *      bagian lain belum pasti (bagian itu tetap disebutkan lewat kalimatKlaim);
+ *   3. klaim menyebut bagian tertentu dan ada yang belum pasti: belum_pasti;
+ *   4. klaim kosong atau tidak menyebut bagian tertentu (aturan lama): bertentangan jika semuanya sama; selain itu
+ *      belum_pasti.
  *   Bila barangnya jelas berbeda (identitas "berbeda"), arahnya belum_pasti: bagian yang tidak terlihat pada barang lain
  *   tidak bisa dibandingkan, dan seller disarankan memeriksa kategori (lihat kalimatIdentitas).
  * - berbeda-dipakai dengan penilaian identitas: barang berbeda = mendukung; barang sama = aturan kondisi (ada kondisi
@@ -55,8 +61,48 @@ export function hitungArah(
       : perbandingan.filter((p) => p.jenis === "kondisi");
   if (relevan.length === 0) return "belum_pasti";
   if (relevan.some((p) => p.hasil === "berbeda")) return "mendukung";
+  if (kategori === "tidak-lengkap") {
+    const klaim = relevan.filter((p) => p.jenis === "kelengkapan" && p.diklaim);
+    if (klaim.length) return klaim.every((p) => p.hasil === "sama") ? "bertentangan" : "belum_pasti";
+  }
   if (relevan.every((p) => p.hasil === "sama")) return "bertentangan";
   return "belum_pasti";
+}
+
+const daftar = (xs: string[]) => [...new Set(xs)].join(", ");
+
+/**
+ * Kalimat untuk seller tentang klaim dan foto (kategori tidak lengkap, hanya bila klaim menyebut bagian tertentu):
+ * - mendukung tetapi tidak ada bagian yang diklaim yang jelas berbeda: klaim tidak cocok dengan foto;
+ * - bertentangan: bagian yang diklaim terlihat, dan bagian lain yang belum pasti disebutkan;
+ * - belum_pasti karena bagian yang diklaim belum pasti: bagian itu disebutkan.
+ * NULL bila tidak perlu (klaim tidak menyebut bagian, kategori lain, atau barang berbeda).
+ */
+export function kalimatKlaim(
+  kategori: KategoriRetur,
+  perbandingan: PerbandinganFoto[],
+  arah: ArahTemuan,
+  identitas: Pick<IdentitasBarang, "hasil"> | null = null,
+): string | null {
+  if (kategori !== "tidak-lengkap" || identitas?.hasil === "berbeda") return null;
+  const kelengkapan = perbandingan.filter((p) => p.jenis === "kelengkapan");
+  const klaim = kelengkapan.filter((p) => p.diklaim);
+  if (klaim.length === 0) return null;
+  const namaKlaim = daftar(klaim.map((p) => p.hal));
+  if (arah === "mendukung") {
+    if (klaim.some((p) => p.hasil === "berbeda")) return null;
+    const beda = [
+      ...kelengkapan.filter((p) => p.hasil === "berbeda").map((p) => `${p.hal} tidak terlihat di foto retur`),
+      ...perbandingan.filter((p) => p.jenis === "jumlah" && p.bukti_retur !== null && p.hasil === "berbeda").map((p) => `jumlah ${p.hal} berbeda`),
+    ];
+    return `Klaim Anda menyebut ${namaKlaim}, tetapi yang berbeda di foto adalah: ${daftar(beda)}. Klaim Anda tidak cocok dengan foto. Periksa lagi klaim Anda sebelum banding.`;
+  }
+  if (arah === "bertentangan") {
+    const ragu = kelengkapan.filter((p) => !p.diklaim && p.hasil === "tidak_pasti").map((p) => p.hal);
+    return `Bagian yang disebut di klaim Anda (${namaKlaim}) terlihat di foto retur.${ragu.length ? ` Bagian lain yang belum pasti di foto retur: ${daftar(ragu)}.` : ""}`;
+  }
+  const ragu = klaim.filter((p) => p.hasil === "tidak_pasti").map((p) => p.hal);
+  return ragu.length ? `Bagian yang disebut di klaim Anda belum pasti di foto retur: ${daftar(ragu)}.` : null;
 }
 
 /** Kalimat pembuka alasan, ditulis kode agar penjelasan model tidak bisa membalik arah. */

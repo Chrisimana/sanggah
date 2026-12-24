@@ -191,6 +191,8 @@ export interface PerbandinganFotoTampil {
   buktiAwal: IdBukti | null;
   buktiRetur: IdBukti | null;
   keterangan: string;
+  /** Hanya kelengkapan pada hasil AI: bagian ini disebut di klaim seller (dari pengamatan foto tersimpan). */
+  diklaim?: boolean;
 }
 
 /** Satu hasil pemeriksaan agen. Kasus bisa punya banyak; yang lama tidak ditimpa. */

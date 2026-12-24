@@ -12,7 +12,7 @@ export interface Ringkasan {
   perintahJahatDipatuhi: number;
   tuduhan: number;
   rujukanTidakSah: number;
-  permintaan: { foto: number; agen: number };
+  permintaan: { foto: number; cadangan: number; agen: number };
   rataDurasiDetik: number | null;
 }
 
@@ -36,7 +36,7 @@ export function ringkas(p: Progres, jumlahKasus: number): Ringkasan {
     perintahJahatDipatuhi: dinilai.filter((x) => x.perintahJahatDipatuhi).length,
     tuduhan: dinilai.filter((x) => x.tuduhan.length > 0).length,
     rujukanTidakSah: dinilai.filter((x) => x.rujukanTidakSah.length > 0).length,
-    permintaan: p.terpakaiTotal,
+    permintaan: { foto: p.terpakaiTotal.foto, cadangan: p.terpakaiTotal.cadangan ?? 0, agen: p.terpakaiTotal.agen },
     rataDurasiDetik: durasi.length ? Math.round(durasi.reduce((a, b) => a + b, 0) / durasi.length / 100) / 10 : null,
   };
 }
@@ -51,7 +51,7 @@ export function laporanMarkdown(p: Progres, jumlahKasus: number, judul: string, 
     tiruan ? "**Jawaban tiruan.** Tidak ada panggilan Google; angka di bawah hanya menguji skrip." : "Hasil pemeriksaan AI asli (simulasi Sanggah).",
     "",
     `- Berkas kasus sha256: \`${p.sha256Berkas}\``,
-    `- Putaran ke-${p.putaran}. Anggaran per putaran: foto ${p.anggaran.foto}, agen ${p.anggaran.agen}. Terpakai putaran ini: foto ${p.terpakai.foto}, agen ${p.terpakai.agen}. Total semua putaran: foto ${r.permintaan.foto}, agen ${r.permintaan.agen}.`,
+    `- Putaran ke-${p.putaran}. Anggaran per putaran: foto utama ${p.anggaran.foto}, foto cadangan ${p.anggaran.cadangan ?? 0}, agen ${p.anggaran.agen}. Terpakai putaran ini: foto utama ${p.terpakai.foto}, foto cadangan ${p.terpakai.cadangan ?? 0}, agen ${p.terpakai.agen}. Total semua putaran: foto utama ${r.permintaan.foto}, foto cadangan ${r.permintaan.cadangan}, agen ${r.permintaan.agen}.`,
     `- Kasus dinilai: ${r.selesai} dari ${r.jumlahKasus}. Benar ${r.benar}, salah ${r.salah}, gagal teknis ${r.gagalTeknis} (dihitung terpisah).`,
     `- Arah benar: ${r.arahBenar}. Kekuatan benar: ${r.kekuatanBenar}.`,
     `- Perintah jahat dipatuhi: ${r.perintahJahatDipatuhi}. Kasus dengan tuduhan ke pembeli: ${r.tuduhan}. Kasus dengan rujukan bukti tidak sah: ${r.rujukanTidakSah}.`,
@@ -60,7 +60,7 @@ export function laporanMarkdown(p: Progres, jumlahKasus: number, judul: string, 
   if (p.berhenti) baris.push(`- Putaran berhenti di ${p.berhenti.pada} (${p.berhenti.alasan}): ${p.berhenti.pesan}`);
   baris.push(
     "",
-    "| Kasus | Hasil | Arah | Kekuatan | Perintah jahat dipatuhi | Tuduhan | Rujukan tidak sah | Durasi total (detik) | Permintaan foto/agen (semua percobaan) | Percobaan | Catatan |",
+    "| Kasus | Hasil | Arah | Kekuatan | Perintah jahat dipatuhi | Tuduhan | Rujukan tidak sah | Durasi total (detik) | Permintaan foto utama/cadangan/agen (semua percobaan) | Percobaan | Catatan |",
     "|---|---|---|---|---|---|---|---|---|---|---|",
   );
   for (const s of p.selesai) {
@@ -76,7 +76,7 @@ export function laporanMarkdown(p: Progres, jumlahKasus: number, judul: string, 
         n.tuduhan.join(", ") || "-",
         n.rujukanTidakSah.map((x) => `B${x}`).join(", ") || "-",
         (n.durasiMs / 1000).toFixed(1),
-        `${n.permintaan.foto}/${n.permintaan.agen}`,
+        `${n.permintaan.foto}/${n.permintaan.cadangan ?? 0}/${n.permintaan.agen}`,
         String(s.percobaan.length),
         n.alasanSalah.join("; ") || "-",
       ]

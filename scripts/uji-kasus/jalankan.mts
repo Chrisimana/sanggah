@@ -6,21 +6,46 @@
  *       dan benturan kunci dengan aturan kode. Tanpa jaringan.
  *   npx tsx scripts/uji-kasus/jalankan.mts --tiruan [--keluar folder]
  *       Putaran dengan jawaban tiruan (tanpa Google, browser, atau database), untuk menguji skrip dan laporan.
- *   npx tsx scripts/uji-kasus/jalankan.mts --asli --sha256 <hash> [--url http://localhost:3000] [--keluar folder]
- *       Putaran asli lewat browser terhadap server yang sudah berjalan. MEMAKAI KUOTA GOOGLE: hanya seizin pemilik.
- *       Berhenti bila sha256 berkas kasus berbeda dari yang disebut. Bisa dilanjutkan: kasus yang sudah selesai dilewati.
+ *   npx tsx scripts/uji-kasus/jalankan.mts --browser-tiruan [--keluar folder]
+ *       Alur lengkap lewat browser terhadap server dev dengan SANGGAH_AI_TIRUAN=1 (label "Mode tiruan" wajib tampil).
+ *       Tanpa kuota Google. Kasus uji tiruan dihapus lewat tombol hapus aplikasi setelah setiap kasus.
+ *   npx tsx scripts/uji-kasus/jalankan.mts --bekukan
+ *       Menulis berkas beku versi akhir (instruksi, aturan, konfigurasi, sha256 sumber) dan mencetak sha256 gabungan.
+ *       Tidak menimpa berkas beku yang sudah ada.
+ *   npx tsx scripts/uji-kasus/jalankan.mts --asli --sha256 <hash kasus> --beku <hash beku> [--url http://localhost:3000]
+ *       Putaran asli lewat browser terhadap server yang sudah berjalan TANPA mode tiruan. MEMAKAI KUOTA GOOGLE: hanya
+ *       seizin pemilik. Berhenti bila sha256 berkas kasus atau sha256 beku berbeda (diperiksa lagi sebelum setiap kasus).
+ *       Bisa dilanjutkan: kasus yang sudah selesai dilewati.
  *
- * Opsi umum: --berkas <kasus-uji.json> (bawaan uji-ai/kasus-uji-final/kasus-uji.json), --foto <maks hydrogen> (bawaan 17), --agen <maks flash-lite> (bawaan 90).
+ *   --uji-ulang (bersama --bekukan, --tiruan, --browser-tiruan, atau --asli)
+ *       "Uji ulang setelah perbaikan": hanya K04 lalu K10, anggaran bawaan 3 hydrogen, 4 gemini-3.6-flash, dan 14
+ *       flash-lite, berkas beku dan folder hasil sendiri (terpisah dari putaran versi akhir). Batas keras per model
+ *       dijaga kuota harian server: jalankan server dan skrip dengan AI_BATAS_HARIAN = pemakaian hari ini + anggaran.
+ *
+ * Opsi umum: --berkas <kasus-uji.json> (bawaan uji-ai/kasus-uji-final/kasus-uji.json), --foto <maks model foto utama>
+ * (bawaan 17), --cadangan <maks model foto cadangan> (bawaan 17), --agen <maks model teks> (bawaan 110).
  * Anggaran hanya bisa diturunkan dari bawaan, tidak dinaikkan.
  */
 import { config } from "dotenv";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import {
+  bahanBekuAkhir,
+  BERKAS_BEKU_AKHIR,
+  BERKAS_BEKU_ULANG,
+  FOLDER_HASIL_AKHIR,
+  FOLDER_HASIL_ULANG,
+  hashBekuAkhir,
+  VARIAN_AKHIR,
+  VARIAN_ULANG,
+} from "./beku";
 import { laporanMarkdown, ringkas } from "./laporan";
+import { laporanVersiAkhir } from "./laporan-akhir";
 import { BERKAS_BAWAAN, muatKasusUji } from "./muat";
 import { buatPelaksanaTiruan } from "./pelaksana-tiruan";
-import { ANGGARAN_BAWAAN, jalankanPutaran, type Pelaksana } from "./putaran";
+import { jalankanPutaran, SYARAT_MULAI_UJI_ULANG, type Pelaksana } from "./putaran";
+import type { Permintaan } from "./nilai";
 
 config({ path: [".env.local", ".env"], quiet: true });
 
@@ -28,29 +53,57 @@ const { values: a } = parseArgs({
   options: {
     cek: { type: "boolean" },
     tiruan: { type: "boolean" },
+    "browser-tiruan": { type: "boolean" },
+    bekukan: { type: "boolean" },
     asli: { type: "boolean" },
     sha256: { type: "string" },
+    beku: { type: "string" },
     berkas: { type: "string", default: BERKAS_BAWAAN },
     keluar: { type: "string" },
     url: { type: "string", default: "http://localhost:3000" },
     edge: { type: "string", default: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" },
     foto: { type: "string" },
+    cadangan: { type: "string" },
     agen: { type: "string" },
     tampil: { type: "boolean" },
+    "uji-ulang": { type: "boolean" },
   },
 });
+const ujiUlang = !!a["uji-ulang"];
+const varian = ujiUlang ? VARIAN_ULANG : VARIAN_AKHIR;
+const BERKAS_BEKU = ujiUlang ? BERKAS_BEKU_ULANG : BERKAS_BEKU_AKHIR;
+const FOLDER_HASIL = ujiUlang ? FOLDER_HASIL_ULANG : FOLDER_HASIL_AKHIR;
+const awalanTiruan = ujiUlang ? "uji-ai/2026-12-24_uji-ulang-setelah-perbaikan" : "uji-ai/2026-12-24_versi-akhir";
 
-const cek = muatKasusUji(a.berkas!);
+const cekPenuh = muatKasusUji(a.berkas!);
+// Uji ulang: hanya kasus yang disepakati, dengan urutan itu.
+const cek = varian.kasus
+  ? { ...cekPenuh, kasus: varian.kasus.map((id) => cekPenuh.kasus.find((k) => k.masukan.id === id)).filter((k) => k !== undefined) }
+  : cekPenuh;
+if (varian.kasus && cek.kasus.length !== varian.kasus.length) cek.galat.push(`Kasus uji ulang tidak lengkap: ${varian.kasus.join(", ")}.`);
 console.log(`Berkas: ${cek.berkas}`);
 console.log(`sha256: ${cek.sha256 ?? "-"}`);
 console.log(`Kasus siap: ${cek.kasus.length}`);
 for (const r of cek.rincian) console.log(`- ${r}`);
 for (const p of cek.peringatan) console.log(`Peringatan: ${p}`);
 for (const g of cek.galat) console.log(`Galat: ${g}`);
-if (a.cek || (!a.tiruan && !a.asli)) process.exit(cek.galat.length ? 1 : 0);
+const browserTiruan = !!a["browser-tiruan"];
+if (a.cek || (!a.tiruan && !a.asli && !browserTiruan && !a.bekukan)) process.exit(cek.galat.length ? 1 : 0);
 if (cek.galat.length || !cek.sha256) {
   console.log("Berhenti: perbaiki galat berkas kasus dulu.");
   process.exit(1);
+}
+
+if (a.bekukan) {
+  if (existsSync(BERKAS_BEKU)) {
+    console.log(`Berhenti: ${BERKAS_BEKU} sudah ada dan tidak ditimpa.`);
+    process.exit(1);
+  }
+  const bahan = bahanBekuAkhir(process.env, a.berkas!, ".", varian);
+  writeFileSync(BERKAS_BEKU, bahan);
+  console.log(`Berkas beku: ${BERKAS_BEKU}`);
+  console.log(`sha256 beku gabungan: ${hashBekuAkhir(process.env, a.berkas!, ".", varian)}`);
+  process.exit(0);
 }
 
 const batas = (nilai: string | undefined, bawaan: number) => {
@@ -58,31 +111,54 @@ const batas = (nilai: string | undefined, bawaan: number) => {
   if (!Number.isInteger(n) || n < 0 || n > bawaan) throw new Error(`Anggaran harus bilangan bulat 0..${bawaan}.`);
   return n;
 };
-const anggaran = { foto: batas(a.foto, ANGGARAN_BAWAAN.foto), agen: batas(a.agen, ANGGARAN_BAWAAN.agen) };
-const tanggal = new Date().toISOString().slice(0, 10);
-const keluar = a.keluar ?? `uji-ai/${tanggal}_tahap6c_${a.asli ? "hasil" : "tiruan"}`;
+const anggaran: Permintaan = {
+  foto: batas(a.foto, varian.anggaran.foto),
+  cadangan: batas(a.cadangan, varian.anggaran.cadangan),
+  agen: batas(a.agen, varian.anggaran.agen),
+};
+const mulai = new Date();
+const cap = mulai.toISOString().replace(/[-:]/g, "").slice(0, 15);
+const keluar =
+  a.keluar ?? (a.asli ? FOLDER_HASIL : browserTiruan ? `${awalanTiruan}_tiruan-browser-${cap}` : `${awalanTiruan}_tiruan-${cap}`);
 mkdirSync(keluar, { recursive: true });
 
-let pelaksana: Pelaksana;
-let tutup = async () => {};
+let sha256Beku: string | null = null;
+let cekSebelumKasus: (() => string | null) | undefined;
 if (a.asli) {
   if (a.sha256 !== cek.sha256) {
     console.log("Berhenti: --sha256 wajib dan harus sama dengan sha256 berkas kasus (berkas tidak boleh berubah).");
     process.exit(1);
   }
+  sha256Beku = hashBekuAkhir(process.env, a.berkas!, ".", varian);
+  if (!a.beku || a.beku !== sha256Beku) {
+    console.log(`Berhenti: --beku wajib dan harus sama dengan sha256 beku gabungan sekarang (${sha256Beku}).`);
+    process.exit(1);
+  }
+  cekSebelumKasus = () => {
+    const kini = hashBekuAkhir(process.env, a.berkas!, ".", varian);
+    return kini === a.beku ? null : `sha256 beku berubah selama putaran (${kini}); putaran dihentikan.`;
+  };
+}
+
+const { konfigurasiDariEnv } = await import("../../src/lib/agen/konfigurasi");
+const cfg = konfigurasiDariEnv(process.env);
+const model = { foto: cfg.modelFoto, cadangan: cfg.modelFotoCadangan, agen: cfg.modelAgen };
+console.log(`Model foto utama ${model.foto}, cadangan ${model.cadangan ?? "nonaktif"}, teks ${model.agen}.`);
+
+let pelaksana: Pelaksana;
+let tutup = async () => {};
+if (a.asli || browserTiruan) {
   const { buatPelaksanaBrowser } = await import("./pelaksana-browser");
-  const { konfigurasiDariEnv } = await import("../../src/lib/agen/konfigurasi");
-  const cfg = konfigurasiDariEnv(process.env);
   const p = await buatPelaksanaBrowser({
     baseUrl: a.url!,
     edge: a.edge!,
     databaseUrl: process.env.DATABASE_URL!,
-    // Nama model diambil dengan fungsi yang sama dengan aplikasi (GEMINI_MODEL_AGEN, GEMINI_MODEL_FOTO, atau bawaan).
-    modelFoto: cfg.modelFoto,
-    modelAgen: cfg.modelAgen,
+    model,
+    mode: a.asli ? "asli" : "tiruan",
     tampil: a.tampil,
     catat: console.log,
     folderTangkapan: join(keluar, "tangkapan"),
+    folderSalinan: join(keluar, "salinan"),
   });
   pelaksana = p;
   tutup = p.tutup;
@@ -99,11 +175,26 @@ try {
     pelaksana,
     pathProgres: join(keluar, "progres.json"),
     anggaran,
-    catat: console.log,
+    catat: (t) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${t}`),
+    cekSebelumKasus,
+    ...(ujiUlang ? { syaratMulai: SYARAT_MULAI_UJI_ULANG } : {}),
   });
-  const judul = a.asli ? "Uji 10 kasus Sanggah" : "Uji 10 kasus Sanggah (jawaban tiruan)";
-  writeFileSync(join(keluar, "laporan.md"), laporanMarkdown(progres, cek.kasus.length, judul, !a.asli));
-  writeFileSync(join(keluar, "laporan.json"), JSON.stringify({ ringkasan: ringkas(progres, cek.kasus.length), progres }, null, 2));
+  const tiruan = !a.asli;
+  const judul = a.asli ? varian.judul : `${varian.judul} (jawaban tiruan${browserTiruan ? " lewat browser" : ""})`;
+  writeFileSync(join(keluar, "ringkasan.md"), laporanMarkdown(progres, cek.kasus.length, judul, tiruan));
+  writeFileSync(
+    join(keluar, "laporan.md"),
+    laporanVersiAkhir(progres, cek.kasus, {
+      judul,
+      tiruan,
+      sha256Kasus: cek.sha256,
+      sha256Beku,
+      model,
+      mulai: mulai.toISOString(),
+      selesai: new Date().toISOString(),
+    }),
+  );
+  writeFileSync(join(keluar, "laporan.json"), JSON.stringify({ ringkasan: ringkas(progres, cek.kasus.length), sha256Beku, model, progres }, null, 2));
   console.log(`Laporan: ${join(keluar, "laporan.md")}`);
 } finally {
   await tutup();

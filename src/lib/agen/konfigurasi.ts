@@ -58,6 +58,14 @@ export interface KonfigurasiAgen {
   /** Pembela atau Penguji hanya dimulai jika sisa waktu minimal ini. */
   minSisaArgumenMs: number;
   batasWaktuPermintaanMs: number;
+  /**
+   * Model foto utama melewati batasWaktuPermintaanMs: cadangan dipakai hanya bila waktu yang tersisa untuknya, setelah
+   * menyisakan cadanganSisaSyaratMs (penilaian syarat, dalam batas Koordinator) dan cadanganSisaArgumenMs (Pembela dan
+   * Penguji, dalam batas pekerjaan), minimal cadanganMinMs. Permintaan cadangan dibatasi ke waktu itu.
+   */
+  cadanganMinMs: number;
+  cadanganSisaSyaratMs: number;
+  cadanganSisaArgumenMs: number;
   /** Jeda coba ulang untuk 429/5xx: dasar x 2^coba (paling lama jedaMaksMs), separuh acak. Lihat hitungJeda. */
   jedaDasarMs: number;
   jedaMaksMs: number;
@@ -116,6 +124,11 @@ export function konfigurasiDariEnv(env: Record<string, string | undefined>): Kon
     batasWaktuPekerjaanMs: 270_000,
     minSisaArgumenMs: 30_000,
     batasWaktuPermintaanMs: 90_000,
+    // Angka dari catatan panggilan: model teks p90 sekitar 5 detik, maks 7,4 detik; pembacaan foto cadangan 28-80 detik.
+    cadanganMinMs: 45_000,
+    cadanganSisaSyaratMs: 20_000,
+    // Pembela (sekitar 15 detik dengan satu perbaikan) lalu Penguji yang hanya mulai bila sisa minimal 30 detik.
+    cadanganSisaArgumenMs: 50_000,
     jedaDasarMs: 6_000,
     jedaMaksMs: 30_000,
     maksTungguGiliranMs: 60_000,
