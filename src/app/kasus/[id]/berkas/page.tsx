@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { LabelSyarat } from "@/components/situs/status";
 import { Penanda } from "@/components/situs/penanda";
-import { ATURAN_SHOPEE, CATATAN_PERLU_DICEK_ULANG, namaSyarat, namaSyaratDariKode, SUMBER_ATURAN } from "@/data/aturan-shopee";
+import { ATURAN_SHOPEE, namaSyarat, namaSyaratDariKode, SUMBER_ATURAN } from "@/data/aturan-shopee";
 import { SARAN_AKHIR } from "@/lib/agen/syarat";
 import { argumenDipakai, ringkasanMasalah, susunTeksBanding, syaratBelumTerpenuhi } from "@/lib/berkas-banding";
 import { catatanPembelaTampil } from "@/lib/catatan-pembela";
@@ -267,9 +267,6 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
 
           <section aria-labelledby="b-syarat" className="berkas-bagian mt-5">
             <h2 id="b-syarat" className="text-sedang">Syarat bukti Shopee: {aturan.judul}</h2>
-            {aturan.perluDicekUlang && (
-              <p className="mt-1 text-kecil"><strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}</p>
-            )}
             <table className="mt-2 w-full border-collapse text-left text-kecil">
               <thead>
                 <tr className="border-b-2 border-tinta">
@@ -291,7 +288,7 @@ export default async function HalamanBerkas({ params }: PageProps<"/kasus/[id]/b
               </tbody>
             </table>
             <p className="mt-1 text-kecil text-tinta-lembut">
-              Sumber aturan: seller.shopee.co.id/edu/article/24725, per {SUMBER_ATURAN.tanggalTeks}.
+              Sumber aturan: seller.shopee.co.id/edu/article/24725, per {SUMBER_ATURAN.tanggalTeks}, dicek {SUMBER_ATURAN.dicekPadaTeks}.
             </p>
           </section>
 

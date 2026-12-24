@@ -29,6 +29,8 @@ import { hitungStatusKasus } from "@/lib/keputusan";
 import { pisahIsiBantahan } from "@/lib/isi-bantahan";
 import { urlBaca } from "./storage";
 import { batasPemeriksaanDariEnv } from "@/lib/agen/konfigurasi";
+import { modeAiTiruan } from "@/lib/agen/klien-tiruan";
+import { bisaLanjutkanArgumen, bisaLanjutkanPemeriksaan } from "@/lib/status-pemeriksaan";
 import { susunCatatanRiwayat } from "@/lib/riwayat";
 
 /**
@@ -237,6 +239,7 @@ export async function ambilKasusUntuk(sesiId: string | null, alamat: string): Pr
     batasPeriksaHarian: batasPemeriksaanDariEnv(process.env).perSesi,
     klaimSeller: k.klaimSeller,
     fotoTerkunci: k.contoh || !!adaAi,
+    aiTiruan: !k.contoh && modeAiTiruan(),
   };
 }
 
@@ -330,6 +333,12 @@ export async function bangunPemeriksaan(
     catatanPembela: p.catatanPembela,
     risikoPenguji: p.risikoPenguji,
     lanjutan: p.lanjutan,
+    bisaLanjutkan: bisaLanjutkanPemeriksaan(p),
+    bisaLanjutkanArgumen: bisaLanjutkanArgumen(p),
+    detikBerjalan:
+      p.sumber === "ai" && p.dimulaiPada && (p.status === "berjalan" || p.statusArgumen === "berjalan")
+        ? Math.max(0, Math.floor((Date.now() - p.dimulaiPada.getTime()) / 1_000))
+        : null,
   };
 }
 

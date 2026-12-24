@@ -14,13 +14,18 @@ export const metadata: Metadata = {
  * Karena lama simpan salinan di penyedia tidak bisa dipastikan, halaman ini menyebut bahwa salinan itu bisa bertahan
  * lebih lama. Jangan menambah klaim yang belum dicek.
  *
- * Pasangan kalimat dan kodenya (dicocokkan ulang setelah tahap 7A):
+ * Pasangan kalimat dan kodenya (dicocokkan ulang setelah tahap 7B):
  * - foto asli dan nama berkas: src/components/unggah/pengunggah-foto.tsx dan penutup-foto.tsx (hanya hasil kanvas yang dikirim)
  * - penyamaran: src/lib/samarkan.ts lewat src/lib/server/aksi-kasus.ts (teks bebas, chat, catatan keputusan, teks argumen)
  * - data ke Google: susunDataPesanan di src/lib/agen/koordinator.ts; foto hanya dikirim pembaca foto (periksa-foto.ts);
- *   "Lanjutkan uji argumen" hanya teks (argumen.ts)
+ *   "Lanjutkan uji argumen" hanya teks (argumen.ts); "Lanjutkan pemeriksaan" (lanjutkanPemeriksaan di
+ *   src/lib/server/pemeriksaan-ai.ts) memakai persetujuan pemeriksaan asal, tidak mengirim foto (bacaFotoTersimpan di
+ *   koordinator.ts), mengirim susunDataPesanan lagi beserta hasil baca foto tersimpan (isiAlatFoto), lalu Pembela/Penguji
+ * - hasil baca foto tersimpan: pemeriksaan.pengamatan_foto (simpanBacaFotoDb), ikut terhapus bersama kasus
+ * - catatan pembersihan: tabel log_pembersihan (migrasi 0006), hanya waktu, sumber, jadwal, jumlah, kode galat
  * - wilayah: vercel.json (sin1); Neon dan bucket di ap-southeast-1
- * - lama simpan: kedaluwarsa 24 jam, cron harian /api/bersihkan; sesi dan hitungan kuota tidak ikut terhapus bersama kasus
+ * - lama simpan: kedaluwarsa 24 jam, cron /api/bersihkan tiga kali sehari (vercel.json; umur terlama <= 48 jam walau
+ *   satu putaran terlewat, src/lib/jadwal-bersih.ts); sesi dan hitungan kuota tidak ikut terhapus bersama kasus
  */
 export default function HalamanPrivasi() {
   return (
@@ -50,7 +55,8 @@ export default function HalamanPrivasi() {
             </Poin>
             <Poin judul="Kapan dikirim ke Google">
               Saat Anda menekan &ldquo;Periksa bukti&rdquo; setelah mencentang persetujuan, dan saat menekan
-              &ldquo;Lanjutkan uji argumen&rdquo; pada pemeriksaan yang sama.
+              &ldquo;Lanjutkan pemeriksaan&rdquo; atau &ldquo;Lanjutkan uji argumen&rdquo; setelah pemeriksaan itu
+              berhenti di tengah jalan. Lanjutan tidak mengirim foto lagi.
             </Poin>
             <Poin judul="Berapa lama disimpan">
               Tidak bisa dibuka lagi setelah 24 jam, dihapus permanen paling lambat 48 jam. Salinan cadangan penyedia bisa
@@ -92,12 +98,21 @@ export default function HalamanPrivasi() {
               Isian kasus (termasuk nomor pesanan dan tanggal), foto yang sudah ditutup, hasil pemeriksaan AI, keputusan
               Anda, dan riwayat kasus.
             </li>
+            <li>
+              Hasil baca foto dari layanan AI: apa yang terlihat di setiap foto dan perbandingannya. Hasil ini disimpan
+              begitu foto selesai dibaca, juga bila pemeriksaan lalu berhenti, supaya &ldquo;Lanjutkan pemeriksaan&rdquo;
+              tidak perlu mengirim foto lagi. Hasil ini ikut terhapus bersama kasus.
+            </li>
             <li>Catatan teknis setiap panggilan AI: model, lama, dan jumlah token, tanpa isi.</li>
             <li>
               Satu cookie, <strong>sanggah_sesi</strong>, berisi kode acak untuk mengenali kasus milik browser ini (berlaku
               30 hari). Database hanya menyimpan hash kode itu.
             </li>
             <li>Hitungan pemakaian kuota pemeriksaan AI per sesi dan per hari, tanpa isi kasus.</li>
+            <li>
+              Catatan setiap putaran pembersihan otomatis: waktu, jumlah kasus dan foto yang dihapus, atau kode galat.
+              Catatan ini tidak memuat isi kasus, sesi, atau nomor pesanan, dan tidak dihapus.
+            </li>
             <li>
               Saat terjadi galat, server mencatat jenis dan pesan galat teknis beserta kode acak, bukan isi foto, chat, atau
               jawaban AI.
@@ -115,6 +130,13 @@ export default function HalamanPrivasi() {
               untuk mengembangkan produknya.
             </li>
             <li>
+              &ldquo;Lanjutkan pemeriksaan&rdquo; muncul bila pemeriksaan berhenti setelah foto selesai dibaca, misalnya
+              karena layanan AI sibuk. Bisa dipakai satu kali dan memakai persetujuan yang Anda centang saat menekan
+              &ldquo;Periksa bukti&rdquo;. Yang dikirim lagi ke Google: data teks kasus yang sama seperti di atas (tanpa nomor
+              pesanan dan tanggal; harga hanya untuk kategori jumlah barang atau dana yang salah) dan hasil baca foto yang
+              tersimpan. Foto tidak dikirim lagi.
+            </li>
+            <li>
               &ldquo;Lanjutkan uji argumen&rdquo; pada pemeriksaan yang sama mengirim lagi data teks kasus dan hasil
               pemeriksaan sebelumnya ke Google, tanpa foto, harga, nomor pesanan, dan tanggal.
             </li>
@@ -130,7 +152,8 @@ export default function HalamanPrivasi() {
           <ul className="list-disc space-y-1 pl-5">
             <li>
               Kasus Anda tidak bisa dibuka lagi setelah 24 jam, dan dihapus permanen paling lambat 48 jam, beserta foto,
-              hasil pemeriksaan, keputusan, dan riwayatnya.
+              hasil pemeriksaan (termasuk hasil baca foto), keputusan, dan riwayatnya. Pembersihan otomatis berjalan tiga
+              kali sehari, jadi batas 48 jam tetap terpenuhi walau satu putaran terlewat.
             </li>
             <li>
               Catatan sesi (hanya hash kode cookie) dan hitungan kuota tidak memuat isi kasus dan tidak ikut terhapus

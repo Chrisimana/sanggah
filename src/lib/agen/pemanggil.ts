@@ -1,14 +1,17 @@
-import { STATUS_COBA_ULANG, type KonfigurasiAgen } from "./konfigurasi";
+import { JATAH_LANJUTAN, MAKS_PANGGILAN_DB, MAKS_ULANGAN_DB, STATUS_COBA_ULANG, type KonfigurasiAgen } from "./konfigurasi";
 import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } from "./klien-model";
 
 /**
- * Pemanggil model bersama untuk Koordinator, Pembela, dan Penguji.
- * Jatah per pemeriksaan: panggilan utama (maks 6) dan ulangan (maks 2). Ulangan mencakup coba ulang karena
- * 429/500/503/504, perbaikan format, dan revisi rencana. Saat uji argumen dilanjutkan, jatahnya baru (2 + 2).
+ * Pemanggil model bersama untuk Koordinator, pembaca foto, Pembela, dan Penguji.
+ * Jatah per pemeriksaan: panggilan utama (maks 6) dan ulangan yang DIPISAH per jenis model: model teks (agen) dan
+ * model foto masing-masing punya jatah ulangan sendiri (bawaan 2), supaya kegagalan di satu model tidak menghabiskan
+ * jatah model lain. Ulangan mencakup coba ulang karena 429/500/503/504, perbaikan format, dan revisi rencana.
+ * Saat uji argumen dilanjutkan, jatahnya baru dan hanya untuk model teks.
  */
 
 export const PESAN_SIBUK = "Layanan AI sedang sibuk, mencoba lagi";
 export const PESAN_MENUNGGU_GILIRAN = "Menunggu giliran";
+export const PESAN_PINDAH_CADANGAN = "Model foto utama sibuk, memakai model cadangan";
 
 export type KodeGagal =
   | "kuota_habis"
@@ -45,16 +48,61 @@ export interface CatatanPanggilan {
 
 export interface Anggaran {
   utama: number;
+  /** Ulangan model teks (Koordinator, Pembela, Penguji). */
   ulangan: number;
+  /** Ulangan model foto. */
+  ulanganFoto: number;
   readonly maksUtama: number;
   readonly maksUlangan: number;
+  readonly maksUlanganFoto: number;
 }
 
-export function buatAnggaran(maksUtama: number, maksUlangan: number): Anggaran {
-  return { utama: 0, ulangan: 0, maksUtama, maksUlangan };
+/** maksUlanganFoto bawaan sama dengan maksUlangan; 0 untuk jatah tanpa pembacaan foto. */
+export function buatAnggaran(maksUtama: number, maksUlangan: number, maksUlanganFoto: number = maksUlangan): Anggaran {
+  return { utama: 0, ulangan: 0, ulanganFoto: 0, maksUtama, maksUlangan, maksUlanganFoto };
 }
 
+/**
+ * Jatah uji argumen yang dilanjutkan: 2 utama + 2 ulangan model teks, dipangkas agar total pada baris pemeriksaan
+ * tetap di dalam batas database (jumlah_panggilan maks 12, jumlah_ulangan maks 4). Tanpa ulangan model foto.
+ */
+export function jatahLanjutanArgumen(sudah: { jumlahPanggilan: number; jumlahUlangan: number }): Anggaran {
+  const sisaPanggilan = Math.max(0, MAKS_PANGGILAN_DB - sudah.jumlahPanggilan);
+  const utama = Math.min(JATAH_LANJUTAN.utama, sisaPanggilan);
+  const ulangan = Math.max(0, Math.min(JATAH_LANJUTAN.ulangan, MAKS_ULANGAN_DB - sudah.jumlahUlangan, sisaPanggilan - utama));
+  return buatAnggaran(utama, ulangan, 0);
+}
+
+/** Sisa ulangan model teks. */
 export const sisaUlangan = (a: Anggaran) => a.maksUlangan - a.ulangan;
+export const sisaUlanganFoto = (a: Anggaran) => a.maksUlanganFoto - a.ulanganFoto;
+export const totalPanggilan = (a: Anggaran) => a.utama + a.ulangan + a.ulanganFoto;
+const sisaUlanganPeran = (a: Anggaran, peran: "agen" | "foto") => (peran === "foto" ? sisaUlanganFoto(a) : sisaUlangan(a));
+function pakaiUlangan(a: Anggaran, peran: "agen" | "foto") {
+  if (peran === "foto") a.ulanganFoto++;
+  else a.ulangan++;
+}
+
+/** Waktu paling sedikit yang disisakan untuk permintaan sesudah jeda coba ulang. */
+export const SISA_MIN_SETELAH_JEDA_MS = 15_000;
+
+/**
+ * Jeda sebelum coba ulang ke-(coba+1): makin lama (dasar x 2^coba, paling lama jedaMaksMs) dan acak (separuh tetap,
+ * separuh acak), serta tidak melewati sisa waktu dikurangi waktu untuk permintaan berikutnya.
+ * NULL bila waktunya tidak cukup lagi untuk coba ulang.
+ */
+export function hitungJeda(
+  coba: number,
+  acak: number,
+  cfg: Pick<KonfigurasiAgen, "jedaDasarMs" | "jedaMaksMs">,
+  sisaWaktuMs: number,
+): number | null {
+  const puncak = Math.min(cfg.jedaMaksMs, cfg.jedaDasarMs * 2 ** coba);
+  const jeda = Math.round(puncak / 2 + Math.min(1, Math.max(0, acak)) * (puncak / 2));
+  const boleh = sisaWaktuMs - SISA_MIN_SETELAH_JEDA_MS;
+  if (boleh < 1_000) return null;
+  return Math.min(jeda, boleh);
+}
 
 /** Bagian port yang dibutuhkan untuk memanggil model. */
 export interface PortPanggil {
@@ -67,6 +115,8 @@ export interface PortPanggil {
   jatah(model: string, saatMenunggu: () => Promise<void>, sinyal: AbortSignal): Promise<void>;
   tidur(ms: number, sinyal: AbortSignal): Promise<void>;
   sekarang(): number;
+  /** Angka acak 0..1 untuk jeda coba ulang. Bawaan Math.random; uji memberi nilai tetap. */
+  acak?(): number;
 }
 
 export interface KonteksPanggil {
@@ -80,44 +130,67 @@ export interface KonteksPanggil {
   pesanLangkah(teks: string): Promise<void>;
 }
 
+export type JawabanPanggil = JawabanModel & {
+  /** Model yang diminta pada permintaan yang berhasil (model utama atau cadangan). */
+  modelDiminta: string;
+};
+
 /**
  * Kirim satu permintaan. opsi.ulangan = permintaan ini sendiri adalah ulangan (perbaikan format atau revisi).
- * Coba ulang karena 429/5xx selalu memakai jatah ulangan; jika jatah habis, galat "sibuk".
+ * Coba ulang karena 429/5xx selalu memakai jatah ulangan model yang bersangkutan; jika jatah habis, galat "sibuk".
+ * opsi.modelCadangan (hanya model foto, hanya bila aktif): dipakai SEKALI bila model utama sibuk (429/5xx) atau
+ * kuota/gilirannya habis. Tidak pernah dipakai untuk mengulang jawaban yang tidak lolos pemeriksaan.
  */
 export async function panggilModel(
   ktx: KonteksPanggil,
   peran: "agen" | "foto",
   permintaan: PermintaanModel,
-  opsi: { ulangan?: boolean } = {},
-): Promise<JawabanModel> {
+  opsi: { ulangan?: boolean; modelCadangan?: string | null } = {},
+): Promise<JawabanPanggil> {
   const { port, anggaran: a, sinyal } = ktx;
   const cfg = port.konfigurasi;
   let ulangan = !!opsi.ulangan;
+  let model = permintaan.model;
+  let cadangan = opsi.modelCadangan && opsi.modelCadangan !== model ? opsi.modelCadangan : null;
+  const pindahKeCadangan = async () => {
+    model = cadangan!;
+    cadangan = null;
+    await ktx.pesanLangkah(PESAN_PINDAH_CADANGAN);
+  };
   for (let coba = 0; ; coba++) {
-    if (ulangan ? a.ulangan >= a.maksUlangan : a.utama >= a.maksUtama) throw new GalatAgen("batas_panggilan");
+    if (ulangan ? sisaUlanganPeran(a, peran) <= 0 : a.utama >= a.maksUtama) throw new GalatAgen("batas_panggilan");
     if (sinyal.aborted || ktx.sisaWaktu() < 3_000) throw new GalatAgen("batas_waktu");
-    await port.jatah(permintaan.model, () => ktx.pesanLangkah(PESAN_MENUNGGU_GILIRAN), sinyal);
-    if (ulangan) a.ulangan++;
+    try {
+      await port.jatah(model, () => ktx.pesanLangkah(PESAN_MENUNGGU_GILIRAN), sinyal);
+    } catch (e) {
+      // Kuota harian atau giliran per menit model utama habis: pindah ke cadangan tanpa memakai jatah.
+      if (cadangan && e instanceof GalatAgen && (e.kode === "kuota_habis" || e.kode === "antrean_penuh")) {
+        await pindahKeCadangan();
+        continue;
+      }
+      throw e;
+    }
+    if (ulangan) pakaiUlangan(a, peran);
     else a.utama++;
     const t0 = port.sekarang();
     try {
       const waktuPermintaan = AbortSignal.timeout(Math.max(1_000, Math.min(cfg.batasWaktuPermintaanMs, ktx.sisaWaktu())));
-      const j = await port.klien.kirim(permintaan, AbortSignal.any([sinyal, waktuPermintaan]));
+      const j = await port.klien.kirim({ ...permintaan, model }, AbortSignal.any([sinyal, waktuPermintaan]));
       await ktx.catatPanggilan({
         peran,
-        model: permintaan.model,
+        model,
         modelDipakai: j.modelDipakai,
         galat: null,
         lamaMs: port.sekarang() - t0,
         token: j.pemakaian,
         ulangan,
       });
-      return j;
+      return { ...j, modelDiminta: model };
     } catch (e) {
       const g = e instanceof GalatModel ? e : new GalatModel(null, "jaringan", "galat tidak dikenal");
       await ktx.catatPanggilan({
         peran,
-        model: permintaan.model,
+        model,
         modelDipakai: null,
         galat: g.status !== null ? String(g.status) : g.jenis,
         lamaMs: port.sekarang() - t0,
@@ -126,10 +199,17 @@ export async function panggilModel(
       });
       if (g.jenis === "batas_waktu" || sinyal.aborted) throw new GalatAgen("batas_waktu");
       const bisaUlang = g.status !== null && STATUS_COBA_ULANG.has(g.status);
-      if (bisaUlang && a.ulangan < a.maksUlangan) {
-        await ktx.pesanLangkah(PESAN_SIBUK);
-        await port.tidur(cfg.jedaCobaUlangMs[Math.min(coba, cfg.jedaCobaUlangMs.length - 1)], sinyal);
+      if (bisaUlang && sisaUlanganPeran(a, peran) > 0) {
         ulangan = true;
+        if (cadangan) {
+          // Model utama sibuk: coba sekali dengan model cadangan, tanpa jeda.
+          await pindahKeCadangan();
+          continue;
+        }
+        const jeda = hitungJeda(coba, port.acak ? port.acak() : Math.random(), cfg, ktx.sisaWaktu());
+        if (jeda === null) throw new GalatAgen("sibuk");
+        await ktx.pesanLangkah(PESAN_SIBUK);
+        await port.tidur(jeda, sinyal);
         continue;
       }
       if (bisaUlang || g.jenis === "jaringan") throw new GalatAgen("sibuk");

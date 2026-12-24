@@ -2,9 +2,13 @@
 // - dialog alat penutup foto di ponsel (320x568, 360x640, 375x667, 390x844, mendatar 667x375) dengan foto tegak
 //   dan mendatar: muat tanpa gulir, semua tombol terjangkau, seret sentuh tidak menggulir, latar terkunci;
 // - dialog di laptop/desktop, mouse, sentuh, dan keyboard sampai foto terunggah;
-// - tautan privasi, ringkasan /privasi, dan semua halaman di 375/1024/1440/1920 tanpa gulir samping.
+// - tautan privasi, ringkasan /privasi, dan semua halaman di 375/1024/1440/1920 tanpa gulir samping;
+// - pemeriksaan AI dengan KLIEN TIRUAN (tanpa Google): berjalan, halaman ditutup lalu dibuka lagi, gagal karena
+//   layanan sibuk, lalu dilanjutkan tanpa membaca foto ulang. Hanya jika server dev dijalankan dengan
+//   SANGGAH_AI_TIRUAN=1; tombol Periksa bukti baru diklik setelah label "Mode tiruan" terlihat.
 //
 // Jalankan dengan server dev di http://localhost:3000 (CORS bucket hanya mengizinkan alamat itu):
+//   SANGGAH_AI_TIRUAN=1 npx next dev -p 3000   (di terminal lain)
 //   npm run uji:tampilan            (tangkapan layar ke uji-ai/<tanggal>_uji-tampilan_tangkapan/)
 //   npm run uji:tampilan -- --folder uji-ai/nama-folder
 // Membuat satu kasus uji. ID-nya dicatat begitu kasus terbuat dan kasus dihapus di akhir, juga bila uji gagal
@@ -117,7 +121,8 @@ try {
   cek("formulir: catatan penyamaran menyebut database dan nomor pesanan", /diganti \[disamarkan\]\s+sebelum masuk database; nomor pesanan tidak diubah/.test(catatanForm));
   const ketik = (n, v) => page.type(`[name="${n}"]`, v);
   await ketik("nomorPesanan", "SIM-UJI-TAMPILAN");
-  await ketik("produk", "Botol minum 1 liter");
+  // Penanda skenario klien tiruan: foto terbaca, lalu layanan "sibuk" sampai pekerjaan berhenti.
+  await ketik("produk", "Botol minum 1 liter [tiruan:sibuk-setelah-foto]");
   await page.$eval('[name="jumlah"]', (el) => (el.value = "1"));
   await ketik("alasanPembeli", "Kurang cocok dengan botolnya");
   await ketik("tuntutan", "Pengembalian barang dan dana");
@@ -466,6 +471,97 @@ try {
     cek(`${w}: centang dilepas, tombol nonaktif lagi`, !k2.dicentang && k2.tombolNonaktif);
   }
   await page.setViewport(VP[1440]);
+
+  // ---- Pemeriksaan AI dengan klien tiruan: berjalan, tutup-buka, gagal sibuk, lanjutkan ----
+  {
+    const RUANG = `${BASE}/kasus/${kasusId}`;
+    const PROGRES = "[data-progres-pemeriksaan]";
+    const GAGAL = "[data-pesan-gagal]";
+    const potret = async (sel, nama) => {
+      for (const w of [1440, 375]) {
+        // Ganti isMobile membuat puppeteer memuat ulang halaman: tunggu bagian yang dipotret dan angka lama berjalan.
+        await page.setViewport(VP[w]);
+        await page.waitForSelector(sel, { timeout: 30_000 }).catch(() => {});
+        await page
+          .waitForFunction(() => !document.querySelector("[data-lama-berjalan]") || /detik|menit/.test(document.querySelector("[data-lama-berjalan]").textContent), { timeout: 10_000 })
+          .catch(() => {});
+        await tidur(250);
+        const el = await page.$(sel);
+        if (el) await el.screenshot({ path: `${T}/${w}-${nama}.png` });
+        await shot(`${w}-${nama}-halaman`, true);
+      }
+      await page.setViewport(VP[1440]);
+      await page.waitForSelector("main", { timeout: 30_000 });
+      await page
+        .waitForFunction(() => !document.querySelector("[data-lama-berjalan]") || /detik|menit/.test(document.querySelector("[data-lama-berjalan]").textContent), { timeout: 10_000 })
+        .catch(() => {});
+    };
+    const detikDari = (teks) => {
+      const m = /(?:(\d+) menit)?\s*(?:(\d+) detik)?/.exec(teks ?? "");
+      return m && (m[1] || m[2]) ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : null;
+    };
+    const keadaan = () =>
+      page.evaluate(() => ({
+        langkah: document.querySelector("[data-langkah-berjalan]")?.textContent?.trim() ?? null,
+        lama: document.querySelector("[data-lama-berjalan]")?.textContent?.trim() ?? null,
+        selesai: [...document.querySelectorAll("[data-progres-pemeriksaan] li")].filter((li) => /Selesai$/.test(li.querySelector("p")?.textContent?.trim() ?? "")).length,
+        gagal: !!document.querySelector("[data-pesan-gagal]"),
+      }));
+
+    await page.goto(RUANG, { waitUntil: "networkidle2" });
+    const tiruan = await page.$eval(SEKSI, (s) => s.querySelector("[data-mode-tiruan]")?.textContent?.trim() ?? null);
+    cek("mode tiruan aktif: label tampil sebelum Periksa bukti diklik", !!tiruan && /tidak memanggil Google/.test(tiruan), tiruan ?? "label tidak ada; jalankan server dev dengan SANGGAH_AI_TIRUAN=1");
+    if (tiruan) {
+      await page.$eval(`${SEKSI} input[type=checkbox]`, (c) => c.click());
+      await page.evaluate((s) => [...document.querySelector(s).querySelectorAll("button")].find((b) => b.textContent.trim() === "Periksa bukti").click(), SEKSI);
+      await page.waitForSelector(PROGRES);
+      await page.waitForFunction(() => /detik|menit/.test(document.querySelector("[data-lama-berjalan]")?.textContent ?? ""), { timeout: 30_000 });
+      const teksProgres = await page.$eval(PROGRES, (s) => s.innerText);
+      cek("berjalan: perkiraan 1 sampai 4 menit tampil", /biasanya 1 sampai 4 menit/.test(teksProgres));
+      cek("berjalan: langkah yang sedang berjalan dan lama berjalan tampil", /Langkah/.test(teksProgres) && /Sudah berjalan/.test(teksProgres));
+      cek("berjalan: seller diberi tahu halaman boleh ditutup", /Halaman ini boleh ditutup/.test(teksProgres));
+      await potret(PROGRES, "pemeriksaan-berjalan");
+
+      // Tutup halaman sungguhan, tunggu, lalu buka lagi di tab baru dengan sesi yang sama.
+      const sebelum = await keadaan();
+      const lama = page;
+      page = await konteks.newPage();
+      page.setDefaultTimeout(120_000);
+      page.on("pageerror", (e) => galatJs.push(e.message.slice(0, 200)));
+      await lama.close();
+      await tidur(5_000);
+      await page.setViewport(VP[1440]);
+      await page.goto(RUANG, { waitUntil: "networkidle2" });
+      await page.waitForFunction(
+        () => !!document.querySelector("[data-pesan-gagal]") || /detik|menit/.test(document.querySelector("[data-lama-berjalan]")?.textContent ?? ""),
+        { timeout: 30_000 },
+      );
+      const sesudah = await keadaan();
+      const maju = sesudah.gagal || sesudah.selesai > sebelum.selesai || (detikDari(sesudah.lama) ?? 0) >= (detikDari(sebelum.lama) ?? 0) + 5;
+      cek(
+        "tutup lalu buka lagi: pemeriksaan tetap berjalan di server",
+        maju,
+        `sebelum ${sebelum.lama}/${sebelum.selesai} selesai, sesudah ${sesudah.gagal ? "gagal (sudah berakhir)" : `${sesudah.lama}/${sesudah.selesai} selesai`}`,
+      );
+
+      await page.waitForSelector(GAGAL, { timeout: 180_000 });
+      const teksGagal = await page.$eval(GAGAL, (s) => s.innerText);
+      cek("gagal sibuk: pesan menyebut layanan sibuk dan bukan karena foto", /sedang sibuk/.test(teksGagal) && /Ini bukan karena foto Anda/.test(teksGagal), teksGagal.slice(0, 160));
+      cek("gagal sibuk: langkah berikutnya dan tombol Lanjutkan pemeriksaan", /tidak dibaca ulang/.test(teksGagal) && /Lanjutkan pemeriksaan/.test(teksGagal));
+      await potret(GAGAL, "pemeriksaan-gagal-sibuk");
+
+      await page.evaluate((s) => [...document.querySelector(s).querySelectorAll("button")].find((b) => b.textContent.trim() === "Lanjutkan pemeriksaan").click(), GAGAL);
+      await page.waitForSelector(PROGRES);
+      await page.waitForFunction(() => /detik|menit/.test(document.querySelector("[data-lama-berjalan]")?.textContent ?? ""), { timeout: 30_000 });
+      await potret(PROGRES, "pemeriksaan-lanjut-berjalan");
+
+      await page.waitForFunction(() => !document.querySelector("[data-progres-pemeriksaan]") && document.body.innerText.includes("Hasil pemeriksaan AI"), { timeout: 240_000 });
+      const teksHasil = await page.evaluate(() => document.body.innerText);
+      cek("lanjutan selesai: foto tidak dibaca ulang", /tanpa membaca foto ulang/.test(teksHasil));
+      cek("lanjutan selesai: model foto yang dipakai tampil di hasil", /foto: tiruan-/.test(teksHasil));
+      await potret('[aria-labelledby="judul-rencana"]', "pemeriksaan-lanjut-selesai");
+    }
+  }
 
   await page.goto(`${BASE}/privasi`, { waitUntil: "networkidle2" });
   const ring = await page.$eval("[data-ringkasan-privasi]", (d) => [...d.querySelectorAll("dt")].map((x) => x.textContent.trim()));

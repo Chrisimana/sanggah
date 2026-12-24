@@ -15,7 +15,12 @@ import {
   LABEL_ARAH_TEMUAN,
   LABEL_HASIL_BANDING,
   LABEL_JENIS_BANDING,
+  langkahGagalAi,
   PESAN_MENUNGGU_GILIRAN,
+  TEKS_BOLEH_TUTUP,
+  TEKS_PERKIRAAN_WAKTU,
+  TEKS_MODE_TIRUAN,
+  teksLamaBerjalan,
   PESAN_SIBUK_AI,
   pesanGagalAi,
   pesanGagalArgumen,
@@ -65,6 +70,11 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
   return (
     <section aria-labelledby="judul-periksa" className="border-l-4 border-tinta pl-4">
       <h3 id="judul-periksa" className="text-sedang">{ulang ? "Periksa ulang dengan AI" : "Periksa bukti dengan AI"}</h3>
+      {kasus.aiTiruan && (
+        <p data-mode-tiruan className="mt-1 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil font-bold">
+          {TEKS_MODE_TIRUAN}
+        </p>
+      )}
       <p className="mt-1 max-w-[var(--container-baca)] text-kecil text-tinta-lembut">
         Agen membaca foto unggahan, mencocokkan syarat bukti Shopee, lalu memberi penilaian. Keputusan tetap di tangan Anda.
         Batas {kasus.batasPeriksaHarian} pemeriksaan AI per hari untuk setiap pengunjung.
@@ -172,8 +182,20 @@ interface StatusPolling {
   status: "menunggu" | "berjalan" | "selesai" | "gagal";
   statusArgumen?: "belum" | "berjalan" | "selesai" | "gagal";
   sibuk: boolean;
+  /** Detik sejak pekerjaan dimulai, dari server. NULL sebelum status pertama dimuat. */
+  detik: number | null;
   langkah: { urutan: number; judul: string; hasil: string | null; status: string }[];
 }
+
+/**
+ * Detik terakhir yang diketahui per pemeriksaan. Komponen bisa dipasang ulang saat tata letak berganti (misalnya
+ * layar diputar); dengan ini lama berjalan langsung tampil tanpa menunggu status berikutnya.
+ */
+const detikTerakhir = new Map<string, { detik: number; pada: number }>();
+const detikAwal = (id: string) => {
+  const t = detikTerakhir.get(id);
+  return t ? t.detik + Math.floor((Date.now() - t.pada) / 1_000) : null;
+};
 
 /** Polling status. Berhenti saat pemeriksaan berakhir dan uji argumen tidak sedang berjalan. */
 export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeriksaan }) {
@@ -182,9 +204,16 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
     status: awal.status === "Berjalan" ? "berjalan" : awal.status === "Selesai" ? "selesai" : "menunggu",
     statusArgumen: awal.statusArgumen,
     sibuk: false,
+    detik: detikAwal(awal.id) ?? awal.detikBerjalan ?? null,
     langkah: awal.rencana.map((l) => ({ urutan: l.urutan, judul: l.judul, hasil: l.hasil, status: l.status.toLowerCase() })),
   });
   const [putus, setPutus] = useState(false);
+  // Detik bertambah setiap detik di antara dua tarikan status; nilai dari server menyetel ulang hitungannya.
+  const [tambahan, setTambahan] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTambahan((n) => n + 1), 1_000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     let aktif = true;
@@ -197,6 +226,8 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
         if (r.ok && isi?.ok) {
           setPutus(false);
           setData(isi);
+          setTambahan(0);
+          if (typeof isi.detik === "number") detikTerakhir.set(awal.id, { detik: isi.detik, pada: Date.now() });
           const berakhir = isi.status === "gagal" || (isi.status === "selesai" && isi.statusArgumen !== "berjalan");
           if (berakhir) {
             router.refresh();
@@ -208,12 +239,12 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
       }
       if (aktif) t = setTimeout(tarik, 2_000);
     }
-    t = setTimeout(tarik, 1_000);
+    t = setTimeout(tarik, 200);
     return () => {
       aktif = false;
       clearTimeout(t);
     };
-  }, [kasus.uuid, router]);
+  }, [kasus.uuid, router, awal.id]);
 
   const langkah: LangkahAgen[] = data.langkah.map((l) => ({
     urutan: l.urutan,
@@ -224,9 +255,23 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
   }));
 
   const argumen = data.status === "selesai";
+  const berjalan = langkah.find((l) => l.status === "Berjalan");
+  const detik = data.detik === null ? null : data.detik + tambahan;
   return (
-    <section aria-labelledby="judul-progres" aria-busy="true">
+    <section aria-labelledby="judul-progres" aria-busy="true" data-progres-pemeriksaan>
       <h3 id="judul-progres" className="text-sedang">{argumen ? "Pembela dan Penguji bekerja" : "Pemeriksaan AI berjalan"}</h3>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-kecil">
+        <dt className="text-tinta-lembut">Langkah</dt>
+        <dd data-langkah-berjalan className="font-bold">
+          {berjalan ? berjalan.judul : data.status === "menunggu" ? "Menunggu mulai" : "Menyiapkan langkah berikutnya"}
+        </dd>
+        <dt className="text-tinta-lembut">Sudah berjalan</dt>
+        <dd data-lama-berjalan className="angka">
+          {detik === null ? "menghitung…" : teksLamaBerjalan(detik)}
+        </dd>
+        <dt className="text-tinta-lembut">Perkiraan</dt>
+        <dd>{TEKS_PERKIRAAN_WAKTU}</dd>
+      </dl>
       <p role="status" aria-live="polite" className="mt-1 text-kecil font-bold">
         {data.status === "menunggu"
           ? PESAN_MENUNGGU_GILIRAN
@@ -237,8 +282,10 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
               : "Agen sedang bekerja. Halaman ini diperbarui sendiri."}
       </p>
       {putus && <p className="mt-1 text-kecil text-perlu">Status belum bisa dimuat. Mencoba lagi…</p>}
+      <p data-boleh-tutup className="mt-2 max-w-[var(--container-baca)] border-l-4 border-garis-tegas pl-3 text-kecil">
+        {TEKS_BOLEH_TUTUP}
+      </p>
       <DaftarLangkah langkah={langkah} selesai={false} />
-      <p className="mt-2 text-kecil text-tinta-lembut">Biasanya selesai dalam 1 sampai 2 menit, paling lama 4 menit.</p>
     </section>
   );
 }
@@ -378,25 +425,12 @@ export function HasilFotoAi({ p, bukti }: { p: Pemeriksaan; bukti: Bukti[] }) {
   );
 }
 
-export function PesanGagal({ p }: { p: Pemeriksaan }) {
-  return (
-    <section aria-labelledby="judul-gagal" className="border-l-4 border-lemah bg-lemah-muda px-3 py-2">
-      <h3 id="judul-gagal" className="text-sedang">Pemeriksaan gagal</h3>
-      <p className="mt-1 text-kecil">{pesanGagalAi(p.kodeGalat)}</p>
-      <p className="mt-1 text-kecil text-tinta-lembut">Tidak ada hasil yang ditampilkan dari pemeriksaan ini.</p>
-      {p.kodeGalat === "kuota_habis" && <TautanKasusContoh />}
-    </section>
-  );
-}
-
-/** Pembela atau Penguji gagal: hasil foto tetap tampil, dan seller bisa melanjutkan sekali tanpa membaca foto ulang. */
-export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
+/** POST lanjutan (pemeriksaan atau uji argumen) lalu muat ulang data halaman. */
+function useLanjutkan(kasus: Kasus, pesanAwal: string) {
   const router = useRouter();
   const [sedang, setSedang] = useState(false);
   const [pesan, setPesan] = useState<string | null>(null);
-  const [kuotaHabis, setKuotaHabis] = useState(p.kodeGalatArgumen === "kuota_habis");
-  const bisaLanjut = p.lanjutan < 1;
-
+  const [kuotaHabis, setKuotaHabis] = useState(false);
   async function lanjut() {
     setSedang(true);
     setPesan(null);
@@ -404,7 +438,7 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
       const r = await fetch(`/api/kasus/${kasus.uuid}/periksa/lanjut`, { method: "POST" });
       const isi = (await r.json().catch(() => null)) as { ok?: boolean; pesan?: string } | null;
       if (!r.ok || !isi?.ok) {
-        setPesan(isi?.pesan ?? "Uji argumen belum bisa dilanjutkan. Coba lagi.");
+        setPesan(isi?.pesan ?? pesanAwal);
         if (r.status === 429) setKuotaHabis(true);
         setSedang(false);
         return;
@@ -415,6 +449,42 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
       setSedang(false);
     }
   }
+  return { sedang, pesan, kuotaHabis, lanjut };
+}
+
+export function PesanGagal({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
+  const bisaLanjut = !!p.bisaLanjutkan && !kasus.contoh;
+  const l = useLanjutkan(kasus, "Pemeriksaan belum bisa dilanjutkan. Coba lagi.");
+  const langkahBerikut = langkahGagalAi(p.kodeGalat, { bisaLanjut });
+  return (
+    <section aria-labelledby="judul-gagal" data-pesan-gagal className="border-l-4 border-lemah bg-lemah-muda px-3 py-2">
+      <h3 id="judul-gagal" className="text-sedang">Pemeriksaan belum selesai</h3>
+      <p className="mt-1 max-w-[var(--container-baca)] text-kecil">{pesanGagalAi(p.kodeGalat)}</p>
+      {langkahBerikut && (
+        <p className="mt-1 max-w-[var(--container-baca)] text-kecil">
+          <strong>Langkah berikutnya:</strong> {langkahBerikut}
+        </p>
+      )}
+      {bisaLanjut ? (
+        <Button className="mt-2" disabled={l.sedang} onClick={l.lanjut}>
+          {l.sedang ? "Memulai…" : "Lanjutkan pemeriksaan"}
+        </Button>
+      ) : (
+        <p className="mt-1 text-kecil text-tinta-lembut">Tidak ada hasil yang ditampilkan dari pemeriksaan ini.</p>
+      )}
+      <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
+        {l.pesan}
+      </p>
+      {(p.kodeGalat === "kuota_habis" || l.kuotaHabis) && <TautanKasusContoh />}
+    </section>
+  );
+}
+
+/** Pembela atau Penguji gagal: hasil foto tetap tampil, dan seller bisa melanjutkan sekali tanpa membaca foto ulang. */
+export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }) {
+  const { sedang, pesan, kuotaHabis: habis, lanjut } = useLanjutkan(kasus, "Uji argumen belum bisa dilanjutkan. Coba lagi.");
+  const kuotaHabis = habis || p.kodeGalatArgumen === "kuota_habis";
+  const bisaLanjut = !!p.bisaLanjutkanArgumen && !kasus.contoh;
 
   return (
     <section aria-labelledby="judul-argumen-gagal" className="border-l-4 border-perlu bg-perlu-muda px-3 py-2">
@@ -435,7 +505,7 @@ export function PesanGagalArgumen({ kasus, p }: { kasus: Kasus; p: Pemeriksaan }
           <p className="mt-1 text-kecil text-tinta-lembut">Foto tidak dibaca ulang. Bisa dilanjutkan satu kali.</p>
         </>
       ) : (
-        <p className="mt-1 text-kecil text-tinta-lembut">Uji argumen sudah pernah dilanjutkan. Jalankan pemeriksaan baru bila perlu.</p>
+        <p className="mt-1 text-kecil text-tinta-lembut">Pemeriksaan ini sudah pernah dilanjutkan. Jalankan pemeriksaan baru bila perlu.</p>
       )}
       <p role="status" aria-live="polite" className="mt-1 min-h-5 text-kecil font-bold text-lemah">
         {pesan}

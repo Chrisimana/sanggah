@@ -1,12 +1,20 @@
 import { after, NextResponse } from "next/server";
 import { jawabGalat, ORIGIN_DITOLAK, originSah, TANPA_SESI } from "@/lib/server/api";
-import { jalankanLanjutanArgumen, lanjutkanUjiArgumen, tolakJikaKasusContoh } from "@/lib/server/pemeriksaan-ai";
+import {
+  jalankanLanjutanArgumen,
+  jalankanPemeriksaanAi,
+  lanjutkanPemeriksaan,
+  tolakJikaKasusContoh,
+} from "@/lib/server/pemeriksaan-ai";
 import { ambilSesiId } from "@/lib/server/sesi";
 
-/** Pembela dan Penguji saja, maks 2 x 90 detik. */
+/** Lanjutan Koordinator (tanpa membaca foto) lalu Pembela dan Penguji, di dalam batas pekerjaan 270 detik. */
 export const maxDuration = 300;
 
-/** Lanjutkan uji argumen yang gagal tanpa membaca foto ulang. Sekali per pemeriksaan. */
+/**
+ * Lanjutkan sekali tanpa membaca foto ulang: pemeriksaan yang gagal setelah foto terbaca, atau uji argumen yang gagal.
+ * Tidak dihitung ke kuota pemeriksaan sesi.
+ */
 export async function POST(req: Request, ctx: RouteContext<"/api/kasus/[id]/periksa/lanjut">) {
   if (!originSah(req)) return ORIGIN_DITOLAK();
   const { id } = await ctx.params;
@@ -14,10 +22,10 @@ export async function POST(req: Request, ctx: RouteContext<"/api/kasus/[id]/peri
     if (id.length <= 64) await tolakJikaKasusContoh(id);
     const sesiId = await ambilSesiId();
     if (!sesiId || !/^[0-9a-f-]{36}$/i.test(id)) return TANPA_SESI();
-    const pemeriksaanId = await lanjutkanUjiArgumen(sesiId, id);
-    after(() => jalankanLanjutanArgumen(pemeriksaanId));
-    return NextResponse.json({ ok: true, id: pemeriksaanId }, { status: 202 });
+    const l = await lanjutkanPemeriksaan(sesiId, id);
+    after(() => (l.jenis === "pemeriksaan" ? jalankanPemeriksaanAi(l.id) : jalankanLanjutanArgumen(l.id)));
+    return NextResponse.json({ ok: true, id: l.id, jenis: l.jenis }, { status: 202 });
   } catch (e) {
-    return jawabGalat("lanjutkanUjiArgumen", e);
+    return jawabGalat("lanjutkanPemeriksaan", e);
   }
 }

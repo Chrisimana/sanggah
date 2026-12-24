@@ -1,24 +1,28 @@
 import { CATATAN_BIDANG_TUTUP } from "./bidang-tutup";
 import { FunctionCallingConfigMode, ThinkingLevel, type Content, type FunctionDeclaration, type Part } from "@google/genai";
 import { z } from "zod";
-import { ATURAN_SHOPEE, CATATAN_FOTO_PACKING, CATATAN_PERLU_DICEK_ULANG } from "@/data/aturan-shopee";
-import { alasanTanpaPerbandingan, gabungFotoBaca, perbandinganWajib } from "@/lib/foto-dibaca";
+import { ATURAN_SHOPEE, CATATAN_FOTO_PACKING } from "@/data/aturan-shopee";
+import { alasanTanpaPerbandingan, gabungFotoBaca, JENIS_FOTO_RETUR, perbandinganWajib } from "@/lib/foto-dibaca";
 import type { IdSyarat, JenisFoto, KategoriRetur, Kekuatan, StatusSyarat } from "@/lib/types";
 import { hitungArah, hitungKekuatan, kalimatArah, LABEL_ARAH, type ArahTemuan } from "./arah";
-import type { JawabanModel, PermintaanModel } from "./klien-model";
+import type { PermintaanModel } from "./klien-model";
 import {
   ANGKA_PERSEN,
   buatAnggaran,
   GalatAgen,
   KATA_TERLARANG,
   panggilModel,
+  totalPanggilan,
   type Anggaran,
   type CatatanPanggilan,
+  type JawabanPanggil,
   type KonteksPanggil,
   type PortPanggil,
 } from "./pemanggil";
+import { galatZod, KumpulanGalat, potongTeksPanjang, ringkasGalat, type GalatBerkode } from "./rapikan-jawaban";
 import { buangBuktiSyaratKurang, daftarBuktiKurang, kalimatStatusSyarat, terapkanAturanPacking } from "./syarat";
 import {
+  hitungPerbandingan,
   susunPermintaanFoto,
   validasiHasilFoto,
   type FotoMasukan,
@@ -135,12 +139,30 @@ export interface CatatanAgen {
   panggilan(c: CatatanPanggilan): Promise<void>;
 }
 
+/** Hasil baca foto yang disimpan segera setelah langkah periksa_foto selesai. */
+export interface BacaFotoTersimpan {
+  pengamatan: PengamatanFoto;
+  /** Model foto yang benar-benar dipakai (utama atau cadangan). */
+  model: string;
+}
+
 export interface PortAgen extends PortPanggil {
   catat: CatatanAgen;
   /** Ambil isi foto unggahan untuk nomor B yang diminta. */
   ambilFoto(nomor: number[]): Promise<FotoMasukan[]>;
-  /** Jatah bersama untuk seluruh pemeriksaan (Koordinator, Pembela, Penguji). Bawaan: 6 utama + 2 ulangan. */
+  /**
+   * Jatah bersama untuk seluruh pemeriksaan (Koordinator, Pembela, Penguji).
+   * Bawaan: 6 utama + 2 ulangan model teks + 2 ulangan model foto.
+   */
   anggaran?: Anggaran;
+  /** Simpan hasil baca foto segera, supaya kegagalan langkah sesudahnya bisa dilanjutkan tanpa membaca foto ulang. */
+  simpanBacaFoto?(h: BacaFotoTersimpan): Promise<void>;
+}
+
+export interface OpsiKoordinator {
+  sinyalLuar?: AbortSignal;
+  /** Lanjutan pemeriksaan yang gagal: pakai hasil baca foto yang tersimpan, tanpa memanggil model foto. */
+  bacaFotoTersimpan?: BacaFotoTersimpan | null;
 }
 
 export interface SyaratDinilai {
@@ -312,7 +334,8 @@ export function deklarasiAlat(kategori: KategoriRetur): FunctionDeclaration[] {
 
 const PRASYARAT: Exclude<NamaAlat, "nilai_syarat">[] = ["susun_rencana", "ambil_pesanan", "cari_kebijakan", "periksa_foto"];
 
-export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, sinyalLuar?: AbortSignal): Promise<HasilAgen> {
+export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, opsi: OpsiKoordinator = {}): Promise<HasilAgen> {
+  const { sinyalLuar, bacaFotoTersimpan } = opsi;
   const cfg = port.konfigurasi;
   const batas = AbortSignal.timeout(cfg.batasWaktuTotalMs);
   const sinyal = sinyalLuar ? AbortSignal.any([batas, sinyalLuar]) : batas;
@@ -320,8 +343,15 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
   const aturan = ATURAN_SHOPEE[data.kategori];
   const nomorAda = new Map(data.bukti.map((b) => [`B${b.nomor}`, b]));
 
-  const anggaran = port.anggaran ?? buatAnggaran(cfg.maksPanggilan, cfg.maksUlangan);
-  let perbaikan = 0; // satu perbaikan format untuk seluruh pemeriksaan
+  const anggaran = port.anggaran ?? buatAnggaran(cfg.maksPanggilan, cfg.maksUlangan, cfg.maksUlanganFoto);
+  // Satu perbaikan format per jenis model untuk seluruh pemeriksaan (jatah ulangannya juga terpisah).
+  let perbaikan = 0;
+  let perbaikanFoto = 0;
+  /** Kode galat validasi terakhir per langkah, untuk catatan langkah (tanpa teks panjang dari model). */
+  let kodeFoto: GalatBerkode[] = [];
+  let kodeSyarat: GalatBerkode[] = [];
+  let dipotongFoto = 0;
+  let dipotongSyarat = 0;
   let revisi = 0;
   const sudah = new Set<NamaAlat>();
   let langkahAktif: string | null = null;
@@ -346,13 +376,32 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       if (langkahAktif) await port.catat.pesan(langkahAktif, teks);
     },
   };
-  const panggil = (peran: "agen" | "foto", permintaan: PermintaanModel, ulangan = false): Promise<JawabanModel> =>
+  const panggil = (peran: "agen" | "foto", permintaan: PermintaanModel, ulangan = false): Promise<JawabanPanggil> =>
     panggilModel(ktx, peran, permintaan, { ulangan });
+  const buktiRetur = data.bukti.filter((b) => b.bisaDibaca && JENIS_FOTO_RETUR.has(b.jenis)).map((b) => `B${b.nomor}`);
+
+  /** Lanjutan: hasil baca tersimpan dipakai hanya jika fotonya sama persis dengan foto sah yang bisa dibaca sekarang. */
+  function pakaiTersimpan(t: BacaFotoTersimpan) {
+    const dibaca = new Set(t.pengamatan.foto.map((f) => Number(f.bukti.slice(1))));
+    const sama = dibaca.size === nomorDibaca.length && nomorDibaca.every((n) => dibaca.has(n));
+    if (!sama) throw new GalatAgen("foto_tidak_lengkap", "Foto berubah sejak dibaca. Jalankan pemeriksaan baru.");
+    return {
+      pengamatan: t.pengamatan,
+      perbandingan: hitungPerbandingan(t.pengamatan, { kategori: data.kategori, jumlahPesanan: data.jumlah, buktiRetur }),
+      model: t.model,
+    };
+  }
 
   async function bacaFoto(args: z.infer<typeof SKEMA_PERIKSA_FOTO>) {
     // Daftar foto ditentukan KODE: semua foto sah yang bisa dibaca, termasuk packing. Permintaan model hanya petunjuk.
     const nomor = nomorDibaca;
     if (nomor.length === 0) throw new GalatAgen("foto_tidak_tersedia", "Tidak ada foto unggahan yang bisa dibaca.");
+    if (bacaFotoTersimpan) {
+      const t = pakaiTersimpan(bacaFotoTersimpan);
+      const arahT = hitungArah(data.kategori, t.perbandingan);
+      hasilFoto = { pengamatan: t.pengamatan, perbandingan: t.perbandingan, arah: arahT, model: t.model };
+      return isiAlatFoto(t.pengamatan, t.perbandingan, arahT);
+    }
     const foto = await port.ambilFoto(nomor);
     const terkirim = new Set(foto.map((f) => f.nomor));
     const tertinggal = nomor.filter((n) => !terkirim.has(n));
@@ -360,25 +409,15 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       throw new GalatAgen("foto_tidak_lengkap", `Foto ${tertinggal.map((n) => `B${n}`).join(", ")} tidak ikut dibaca.`);
     }
     const fokus = args.fokus;
-    let model = cfg.modelFoto;
-    let permintaan = susunPermintaanFoto({ model, kategori: data.kategori, fokus, foto, tingkatPikir: ThinkingLevel.HIGH });
-    const kirimFoto = async () => {
-      try {
-        return await panggil("foto", permintaan);
-      } catch (e) {
-        // Cadangan hanya model yang lulus uji, dan hanya jika kuota harian model utama habis.
-        if (e instanceof GalatAgen && e.kode === "kuota_habis" && cfg.modelFotoCadangan && model !== cfg.modelFotoCadangan) {
-          model = cfg.modelFotoCadangan;
-          permintaan = { ...permintaan, model };
-          return panggil("foto", permintaan);
-        }
-        throw e;
-      }
-    };
-    let jawaban = await kirimFoto();
+    let permintaan = susunPermintaanFoto({ model: cfg.modelFoto, kategori: data.kategori, fokus, foto, tingkatPikir: ThinkingLevel.HIGH });
+    // Cadangan (bila aktif) hanya dipakai pemanggil saat model utama sibuk atau kuotanya habis.
+    let jawaban = await panggilModel(ktx, "foto", permintaan, { modelCadangan: cfg.modelFotoCadangan });
+    // Perbaikan format memakai model yang menjawab, bukan cadangan.
+    permintaan = { ...permintaan, model: jawaban.modelDiminta };
     let v = validasiHasilFoto(jawaban, { kategori: data.kategori, foto, jumlahPesanan: data.jumlah });
-    if (!v.ok && perbaikan < 1) {
-      perbaikan++;
+    if (!v.ok) kodeFoto = v.kode;
+    if (!v.ok && perbaikanFoto < 1) {
+      perbaikanFoto++;
       permintaan = {
         ...permintaan,
         contents: [
@@ -389,12 +428,14 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       };
       jawaban = await panggil("foto", permintaan, true);
       v = validasiHasilFoto(jawaban, { kategori: data.kategori, foto, jumlahPesanan: data.jumlah });
+      if (!v.ok) kodeFoto = v.kode;
     }
     if (!v.ok) throw new GalatAgen("keluaran_tidak_sah", "Keluaran pembaca foto tidak sah.");
+    dipotongFoto = v.dipotong.length;
     // Ada foto awal dan foto retur yang terbaca tetapi tidak ada perbandingan: minta pembaca foto mencoba sekali lagi.
     // Jika jawaban ulang tidak sah atau tetap kosong, hasil pertama dipakai dan alasannya ditampilkan.
-    if (v.data.perbandingan.length === 0 && perbaikan < 1 && perbandinganWajib(fotoBaca(v.data.pengamatan))) {
-      perbaikan++;
+    if (v.data.perbandingan.length === 0 && perbaikanFoto < 1 && perbandinganWajib(fotoBaca(v.data.pengamatan))) {
+      perbaikanFoto++;
       const ulang = {
         ...permintaan,
         contents: [
@@ -411,6 +452,7 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       if (vUlang.ok) {
         v = vUlang;
         jawaban = jawabanUlang;
+        dipotongFoto = vUlang.dipotong.length;
       }
     }
     const belumDibaca = nomor.filter((n) => !v.data.pengamatan.foto.some((f) => f.bukti === `B${n}`));
@@ -418,7 +460,15 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       throw new GalatAgen("foto_tidak_lengkap", `Foto ${belumDibaca.map((n) => `B${n}`).join(", ")} tidak ikut dibaca.`);
     }
     const arah = hitungArah(data.kategori, v.data.perbandingan);
-    hasilFoto = { ...v.data, arah, model: jawaban.modelDipakai || model };
+    const modelDipakai = jawaban.modelDipakai || jawaban.modelDiminta;
+    hasilFoto = { ...v.data, arah, model: modelDipakai };
+    // Simpan segera: bila langkah sesudahnya gagal, seller bisa melanjutkan tanpa membaca foto ulang.
+    await port.simpanBacaFoto?.({ pengamatan: v.data.pengamatan, model: modelDipakai });
+    return isiAlatFoto(v.data.pengamatan, v.data.perbandingan, arah);
+  }
+
+  function isiAlatFoto(pengamatan: PengamatanFoto, perbandingan: PerbandinganFoto[], arah: ArahTemuan) {
+    const v = { data: { pengamatan, perbandingan } };
     return {
       kualitas_foto: v.data.pengamatan.foto,
       perbandingan: v.data.perbandingan.map((p) => ({
@@ -443,29 +493,37 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
     return {
       kategori: aturan.judul,
       syarat: aturan.syarat.map((s) => ({ id: s.id, nama: s.nama })),
-      perlu_dicek_ulang: aturan.perluDicekUlang ? CATATAN_PERLU_DICEK_ULANG : null,
       catatan: CATATAN_FOTO_PACKING,
       catatan_foto_packing:
         "Foto packing selalu ikut dibaca sebagai pembanding foto retur. Foto packing tidak dipakai untuk syarat yang membuktikan paket retur.",
     };
   }
 
-  function validasiNilai(args: unknown): { ok: true; data: SyaratDinilai[]; penjelasan: string } | { ok: false; galat: string[] } {
-    const p = skemaNilaiSyarat(data.kategori).safeParse(args);
-    if (!p.success) return { ok: false, galat: p.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`) };
-    const galat: string[] = [];
+  const skemaNilai = skemaNilaiSyarat(data.kategori);
+  function validasiNilai(
+    args: unknown,
+  ): { ok: true; data: SyaratDinilai[]; penjelasan: string; dipotong: number } | { ok: false; galat: string[]; kode: GalatBerkode[] } {
+    const k = new KumpulanGalat();
+    const gagal = () => ({ ok: false as const, galat: k.pesan(), kode: k.kode() });
+    // Teks yang melebihi batas panjang dipotong kode, bukan membuat seluruh penilaian ditolak.
+    const { nilai, dipotong } = potongTeksPanjang(args, skemaNilai);
+    const p = skemaNilai.safeParse(nilai);
+    if (!p.success) {
+      galatZod(p.error.issues, k, 6);
+      return gagal();
+    }
     const dilihat = new Set<string>();
     for (const s of p.data.syarat) {
-      if (dilihat.has(s.id_syarat)) galat.push(`Syarat ${s.id_syarat} dinilai lebih dari satu kali.`);
+      if (dilihat.has(s.id_syarat)) k.tambah("syarat_ganda", `Syarat ${s.id_syarat} dinilai lebih dari satu kali.`, s.id_syarat);
       dilihat.add(s.id_syarat);
-      for (const b of s.bukti) if (!nomorAda.has(b)) galat.push(`${b} tidak ada di daftar bukti.`);
-      if (s.status === "terpenuhi" && s.bukti.length === 0) galat.push(`Syarat ${s.id_syarat} terpenuhi tetapi tidak menyebut bukti.`);
+      for (const b of s.bukti) if (!nomorAda.has(b)) k.tambah("bukti_tidak_ada", `${b} tidak ada di daftar bukti.`, b);
+      if (s.status === "terpenuhi" && s.bukti.length === 0) k.tambah("terpenuhi_tanpa_bukti", `Syarat ${s.id_syarat} terpenuhi tetapi tidak menyebut bukti.`, s.id_syarat);
     }
-    for (const s of aturan.syarat) if (!dilihat.has(s.id)) galat.push(`Syarat ${s.id} belum dinilai.`);
+    for (const s of aturan.syarat) if (!dilihat.has(s.id)) k.tambah("syarat_belum_dinilai", `Syarat ${s.id} belum dinilai.`, s.id);
     const semuaTeks = JSON.stringify(p.data);
-    if (KATA_TERLARANG.test(semuaTeks)) galat.push("Memakai kata yang dilarang (tuduhan, \"hilang\", atau \"tidak dikembalikan\").");
-    if (ANGKA_PERSEN.test(semuaTeks)) galat.push("Memakai persentase atau skor.");
-    if (galat.length) return { ok: false, galat: [...new Set(galat)] };
+    if (KATA_TERLARANG.test(semuaTeks)) k.tambah("kata_terlarang", "Memakai kata yang dilarang (tuduhan, \"hilang\", atau \"tidak dikembalikan\").");
+    if (ANGKA_PERSEN.test(semuaTeks)) k.tambah("persentase", "Memakai persentase atau skor.");
+    if (k.ada) return gagal();
     const dinilai: SyaratDinilai[] = p.data.syarat.map((s) => ({
       idSyarat: s.id_syarat,
       status: PETA_STATUS[s.status],
@@ -478,6 +536,7 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       ok: true,
       data: buangBuktiSyaratKurang(terapkanAturanPacking(data.kategori, dinilai, jenisPerNomor).syarat),
       penjelasan: p.data.penjelasan,
+      dipotong: dipotong.length,
     };
   }
 
@@ -588,11 +647,15 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
           await port.catat.selesai(
             id,
             [
-              `${f.pengamatan.foto.length} dari ${nomorDibaca.length} foto dibaca dengan ${f.model}.`,
-              ditambah.length ? `${ditambah.map((n) => `B${n}`).join(", ")} ditambahkan sistem karena semua foto sah wajib dibaca.` : "",
+              bacaFotoTersimpan
+                ? `Hasil baca ${f.pengamatan.foto.length} foto dari pemeriksaan sebelumnya dipakai (${f.model}), tanpa membaca foto ulang.`
+                : `${f.pengamatan.foto.length} dari ${nomorDibaca.length} foto dibaca dengan ${f.model}.`,
+              !bacaFotoTersimpan && ditambah.length ? `${ditambah.map((n) => `B${n}`).join(", ")} ditambahkan sistem karena semua foto sah wajib dibaca.` : "",
               `${f.perbandingan.length} perbandingan.`,
               f.perbandingan.length === 0 ? alasanTanpaPerbandingan(fotoBaca(f.pengamatan)) : "",
               `Arah temuan: ${LABEL_ARAH[f.arah].toLowerCase()}.`,
+              kodeFoto.length ? `Jawaban pertama diperbaiki (kode: ${ringkasGalat(kodeFoto)}).` : "",
+              dipotongFoto ? `${dipotongFoto} teks terlalu panjang dipotong sistem.` : "",
             ]
               .filter(Boolean)
               .join(" "),
@@ -604,7 +667,7 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
           await port.catat.gagal(
             id,
             e instanceof GalatAgen && e.kode === "keluaran_tidak_sah"
-              ? "Jawaban pembaca foto tidak lolos pemeriksaan."
+              ? `Jawaban pembaca foto tidak lolos pemeriksaan${kodeFoto.length ? ` (kode: ${ringkasGalat(kodeFoto)})` : ""}.`
               : e instanceof GalatAgen && e.kode === "foto_tidak_lengkap"
                 ? `${e.message} Pemeriksaan dihentikan karena semua foto sah wajib dibaca.`
                 : "Foto belum bisa dibaca.",
@@ -618,7 +681,12 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       // nilai_syarat
       const v = validasiNilai(c.args);
       if (!v.ok) {
-        if (perbaikan >= 1) throw new GalatAgen("keluaran_tidak_sah", "Penilaian syarat tidak sah.");
+        kodeSyarat = v.kode;
+        if (perbaikan >= 1) {
+          if (langkahAktif) await port.catat.gagal(langkahAktif, `Penilaian syarat tidak lolos pemeriksaan (kode: ${ringkasGalat(kodeSyarat)}).`);
+          langkahAktif = null;
+          throw new GalatAgen("keluaran_tidak_sah", "Penilaian syarat tidak sah.");
+        }
         perbaikan++;
         giliranUlangan = true;
         balas({ galat: `Penilaian belum sah: ${v.galat.join(" ")} Panggil nilai_syarat lagi dengan perbaikan.` });
@@ -629,7 +697,13 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
       if (langkahAktif) {
         await port.catat.selesai(
           langkahAktif,
-          `${v.data.filter((s) => s.status === "Terpenuhi").length} dari ${v.data.length} syarat terpenuhi. Kekuatan dihitung sistem: ${kekuatan}.`,
+          [
+            `${v.data.filter((s) => s.status === "Terpenuhi").length} dari ${v.data.length} syarat terpenuhi. Kekuatan dihitung sistem: ${kekuatan}.`,
+            kodeSyarat.length ? `Jawaban pertama diperbaiki (kode: ${ringkasGalat(kodeSyarat)}).` : "",
+            (dipotongSyarat = v.dipotong) ? `${dipotongSyarat} teks terlalu panjang dipotong sistem.` : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
         );
       }
       return {
@@ -644,7 +718,7 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, s
         modelAgen: jawaban.modelDipakai || cfg.modelAgen,
         modelFoto: f.model,
         revisiRencana: revisi,
-        jumlahPanggilan: anggaran.utama + anggaran.ulangan,
+        jumlahPanggilan: totalPanggilan(anggaran),
       };
     }
     contents.push({ role: "user", parts: balasan });

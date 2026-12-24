@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { ambilDb, schema } from "@/db/klien";
 import { bersihkanKasusKedaluwarsa, type DbPembersihan } from "@/db/pembersihan";
+import { catatPembersihan } from "./log-pembersihan";
 import { TEKS_PERNYATAAN_DATA } from "@/lib/label-kasus";
 import { samarkanKontak } from "@/lib/samarkan";
 import { dariDbKekuatan, keDbKekuatan } from "@/db/peta";
@@ -195,7 +196,7 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
       return k.id;
     });
     // Pembersihan kecil kasus kedaluwarsa setelah respons terkirim: tidak memperlambat seller.
-    // Cron harian tetap ada; ini hanya agar kasus lama terhapus lebih cepat dari sekali sehari.
+    // Cron tiga kali sehari tetap ada; ini hanya agar kasus lama terhapus lebih cepat.
     after(bersihkanKecil);
     return { id };
   });
@@ -207,9 +208,11 @@ const BATAS_BERSIH_KECIL = { batch: 5, putaran: 1 } as const;
 async function bersihkanKecil() {
   try {
     const { s3, bucket } = ambilStorage();
-    await bersihkanKasusKedaluwarsa({ db: ambilDb() as unknown as DbPembersihan, s3, bucket, batas: BATAS_BERSIH_KECIL });
+    const h = await bersihkanKasusKedaluwarsa({ db: ambilDb() as unknown as DbPembersihan, s3, bucket, batas: BATAS_BERSIH_KECIL });
+    if (h.kasus || h.objekFoto) await catatPembersihan({ sumber: "kasus_baru", kasus: h.kasus, objekFoto: h.objekFoto });
   } catch (e) {
-    catatGalat("bersihkanKecil", e);
+    const kode = catatGalat("bersihkanKecil", e);
+    await catatPembersihan({ sumber: "kasus_baru", galat: `gagal_${kode}` });
   }
 }
 

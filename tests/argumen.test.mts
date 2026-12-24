@@ -28,6 +28,7 @@ import {
 } from "../src/lib/agen/argumen";
 import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } from "../src/lib/agen/klien-model";
 import { konfigurasiDariEnv } from "../src/lib/agen/konfigurasi";
+import { KumpulanGalat } from "../src/lib/agen/rapikan-jawaban";
 import { buatAnggaran, GalatAgen, type CatatanPanggilan } from "../src/lib/agen/pemanggil";
 import {
   batasDariPenguji,
@@ -599,9 +600,9 @@ describe("bug: foto belum dibaca tidak disebut tidak terbaca", () => {
     assert.ok(!v.ok && v.galat.some((g) => g === "P1: B1 belum dibaca pada pemeriksaan ini."));
   });
   it("foto yang benar-benar tidak terbaca tetap boleh disebut tidak terbaca", () => {
-    const g: string[] = [];
+    const g = new KumpulanGalat();
     cekBelumDibaca("B2 tidak terbaca.", { ...UJI3 }, g);
-    assert.deepEqual(g, []);
+    assert.deepEqual(g.pesan(), []);
   });
   it("Penguji yang menyebut B1 tidak terbaca juga ditolak", () => {
     const pembela: HasilPembela = { argumen: [], catatan: "-" };

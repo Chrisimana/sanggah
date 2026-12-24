@@ -8,6 +8,7 @@ export const BATAS_HARIAN_MODEL: Record<string, number> = {
   "gemini-3.5-flash-lite": 450,
   "gemini-4-hydrogen": 18,
   "gemini-3.8-flash": 18,
+  "gemini-3.6-flash": 18,
 };
 /** Model lain yang belum dikenal memakai batas paling ketat. */
 export const BATAS_HARIAN_BAWAAN = 18;
@@ -17,6 +18,7 @@ export const BATAS_MENIT_MODEL: Record<string, number> = {
   "gemini-3.5-flash-lite": 15,
   "gemini-4-hydrogen": 5,
   "gemini-3.8-flash": 5,
+  "gemini-3.6-flash": 5,
 };
 export const BATAS_MENIT_BAWAAN = 5;
 
@@ -38,12 +40,17 @@ export const batasMenit = (model: string) => BATAS_MENIT_MODEL[model] ?? BATAS_M
 export interface KonfigurasiAgen {
   modelAgen: string;
   modelFoto: string;
-  /** Hanya model yang lulus uji pembacaan foto. NULL jika tidak ada. */
+  /**
+   * Model foto cadangan yang AKTIF: hanya bila GEMINI_MODEL_FOTO_CADANGAN diisi DAN model itu ada di
+   * MODEL_FOTO_CADANGAN_DISETUJUI. Selain itu NULL (nonaktif).
+   */
   modelFotoCadangan: string | null;
   /** Panggilan utama per pemeriksaan (Koordinator, Pembela, Penguji). */
   maksPanggilan: number;
-  /** Ulangan per pemeriksaan: coba ulang 429/5xx, perbaikan format, dan revisi rencana. */
+  /** Ulangan model teks per pemeriksaan: coba ulang 429/5xx, perbaikan format, dan revisi rencana. */
   maksUlangan: number;
+  /** Ulangan model foto per pemeriksaan, terpisah dari ulangan model teks. */
+  maksUlanganFoto: number;
   /** Batas waktu Koordinator. */
   batasWaktuTotalMs: number;
   /** Batas waktu seluruh pekerjaan latar (Koordinator + Pembela + Penguji), di bawah maxDuration 300 detik. */
@@ -51,16 +58,33 @@ export interface KonfigurasiAgen {
   /** Pembela atau Penguji hanya dimulai jika sisa waktu minimal ini. */
   minSisaArgumenMs: number;
   batasWaktuPermintaanMs: number;
-  /** Jeda sebelum coba ulang ke-1 dan ke-2 untuk 429, 500, 503, 504. */
-  jedaCobaUlangMs: number[];
+  /** Jeda coba ulang untuk 429/5xx: dasar x 2^coba (paling lama jedaMaksMs), separuh acak. Lihat hitungJeda. */
+  jedaDasarMs: number;
+  jedaMaksMs: number;
   /** Paling lama menunggu giliran per menit sebelum gagal. */
   maksTungguGiliranMs: number;
 }
 
 export const STATUS_COBA_ULANG: ReadonlySet<number> = new Set([429, 500, 503, 504]);
 
-/** Batas jumlah_panggilan di database (CHECK 0..12): 6 + 2, ditambah 2 + 2 saat uji argumen dilanjutkan. */
+/** Batas di database per baris pemeriksaan: jumlah_panggilan 0..12 dan jumlah_ulangan 0..4. */
 export const MAKS_PANGGILAN_DB = 12;
+export const MAKS_ULANGAN_DB = 4;
+
+/**
+ * Model foto cadangan yang sudah diuji dan disetujui pemilik proyek. KOSONG = cadangan nonaktif, apa pun isi
+ * GEMINI_MODEL_FOTO_CADANGAN. Batas untuk "gemini-3.6-flash" sudah disiapkan (5 per menit, 18 per hari);
+ * tambahkan namanya ke sini hanya setelah uji pembacaan foto dan persetujuan pemilik.
+ */
+export const MODEL_FOTO_CADANGAN_DISETUJUI: ReadonlySet<string> = new Set<string>();
+
+export function modelCadanganAktif(
+  nilai: string | undefined,
+  disetujui: ReadonlySet<string> = MODEL_FOTO_CADANGAN_DISETUJUI,
+): string | null {
+  const nama = nilai?.trim();
+  return nama && disetujui.has(nama) ? nama : null;
+}
 /** Jatah untuk satu kali melanjutkan uji argumen tanpa membaca foto ulang. */
 export const JATAH_LANJUTAN = { utama: 2, ulangan: 2 } as const;
 
@@ -73,14 +97,16 @@ export function konfigurasiDariEnv(env: Record<string, string | undefined>): Kon
   return {
     modelAgen: env.GEMINI_MODEL_AGEN || "gemini-3.5-flash-lite",
     modelFoto: env.GEMINI_MODEL_FOTO || "gemini-4-hydrogen",
-    modelFotoCadangan: env.GEMINI_MODEL_FOTO_CADANGAN?.trim() || null,
+    modelFotoCadangan: modelCadanganAktif(env.GEMINI_MODEL_FOTO_CADANGAN),
     maksPanggilan: angka(env.AI_MAKS_PANGGILAN, 6, 1, 8),
     maksUlangan: 2,
+    maksUlanganFoto: 2,
     batasWaktuTotalMs: 240_000,
     batasWaktuPekerjaanMs: 270_000,
     minSisaArgumenMs: 30_000,
     batasWaktuPermintaanMs: 90_000,
-    jedaCobaUlangMs: [5_000, 15_000],
+    jedaDasarMs: 6_000,
+    jedaMaksMs: 30_000,
     maksTungguGiliranMs: 60_000,
   };
 }

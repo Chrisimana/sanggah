@@ -43,6 +43,13 @@
       "when": 1798023224635,
       "tag": "0005_kasus_asli",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798082742807,
+      "tag": "0006_tahap7b_log_lanjutan",
+      "breakpoints": true
     }
   ]
 }

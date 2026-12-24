@@ -288,7 +288,7 @@ const spek: SpekKasusContoh[] = [
       },
     ],
     risiko:
-      "Tanpa foto kemasan paket retur yang tajam, Shopee bisa menilai noda di sol muncul setelah paket dibuka. Kategori ini juga ditandai perlu dicek ulang.",
+      "Tanpa foto kemasan paket retur yang tajam, Shopee bisa menilai noda di sol muncul setelah paket dibuka.",
   },
   {
     id: "sim-0633",

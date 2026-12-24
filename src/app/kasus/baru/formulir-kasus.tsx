@@ -11,7 +11,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   ATURAN_SHOPEE,
   CATATAN_FOTO_PACKING,
-  CATATAN_PERLU_DICEK_ULANG,
   CONTOH_ALASAN_PEMBELI,
   CONTOH_KLAIM_SELLER,
   DAFTAR_KATEGORI,
@@ -390,11 +389,6 @@ export function SyaratKategori({
           <li key={s.id}>{s.nama}</li>
         ))}
       </ul>
-      {aturan.perluDicekUlang && (
-        <p className="mt-3 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
-          <strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}
-        </p>
-      )}
       <p className="mt-3 text-kecil text-tinta-lembut">{CATATAN_FOTO_PACKING}</p>
     </aside>
   );

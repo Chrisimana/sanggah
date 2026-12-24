@@ -15,10 +15,11 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 /**
- * Skema database Sanggah (sampai migrasi 0004: argumen yang dipakai saat menyetujui).
+ * Skema database Sanggah (sampai migrasi 0006: log pembersihan dan lanjutan pemeriksaan).
  * Semua waktu bertipe timestamptz: Postgres menyimpannya dalam UTC.
  * Aturan Shopee TIDAK disimpan di sini; kasus hanya menyimpan aturan_id dan aturan_versi.
  */
@@ -243,8 +244,14 @@ export const pemeriksaan = pgTable(
     risikoPenguji: text("risiko_penguji"),
     /** Permintaan ulangan (coba ulang, perbaikan format, revisi rencana). Maks 2, ditambah 2 saat dilanjutkan. */
     jumlahUlangan: integer("jumlah_ulangan").notNull().default(0),
-    /** Berapa kali uji argumen dilanjutkan. Maks 1. */
+    /** Berapa kali uji argumen dilanjutkan pada baris ini. Maks 1. */
     lanjutan: integer("lanjutan").notNull().default(0),
+    /**
+     * Migrasi 0006: baris ini adalah lanjutan pemeriksaan (tanpa membaca foto ulang) dari pemeriksaan gagal ini.
+     * Indeks unik: setiap pemeriksaan paling banyak punya satu lanjutan pemeriksaan. Baris lanjutan sendiri tidak bisa
+     * dilanjutkan lagi sebagai pemeriksaan (diperiksa kode), tetapi uji argumennya boleh dilanjutkan sekali (kolom lanjutan).
+     */
+    lanjutanDari: uuid("lanjutan_dari").references((): AnyPgColumn => pemeriksaan.id, { onDelete: "cascade" }),
     dibuatPada: dibuatPada(),
     dimulaiPada: waktu("dimulai_pada"),
     /** Detak: diperbarui setiap langkah. Berjalan tanpa detak lebih dari 5 menit ditandai gagal. */
@@ -270,6 +277,8 @@ export const pemeriksaan = pgTable(
     check("pemeriksaan_argumen_gagal_cek", sql`${t.statusArgumen} <> 'gagal' OR ${t.kodeGalatArgumen} IS NOT NULL`),
     check("pemeriksaan_ulangan_cek", sql`${t.jumlahUlangan} BETWEEN 0 AND 4`),
     check("pemeriksaan_lanjutan_cek", sql`${t.lanjutan} BETWEEN 0 AND 1`),
+    uniqueIndex("pemeriksaan_lanjutan_dari_uq").on(t.lanjutanDari).where(sql`${t.lanjutanDari} IS NOT NULL`),
+    check("pemeriksaan_lanjutan_dari_cek", sql`${t.lanjutanDari} IS NULL OR ${t.lanjutanDari} <> ${t.id}`),
     // Kasus contoh tidak bisa diperiksa AI: pemeriksaan AI selalu milik sesi.
     check("pemeriksaan_ai_sesi_cek", sql`${t.sumber} <> 'ai' OR ${t.sesiId} IS NOT NULL`),
     // Pemeriksaan AI butuh persetujuan seller. Di migrasi 0002 dipasang NOT VALID agar 2 baris uji tahap 2
@@ -605,5 +614,40 @@ export const logAktivitas = pgTable(
     index("log_sesi_dibuat_idx").on(t.sesiId, t.dibuatPada.desc()),
     index("log_kasus_idx").on(t.kasusId),
     index("log_pemeriksaan_idx").on(t.pemeriksaanId),
+  ],
+);
+
+// ---------- Log pembersihan (migrasi 0006; hanya ditambah: UPDATE, DELETE, dan TRUNCATE ditolak trigger) ----------
+
+/**
+ * Satu baris per putaran pembersihan (cron, manual, atau pembersihan kecil saat kasus dibuat). Hanya angka dan kode:
+ * tanpa data kasus, sesi, atau nomor pesanan. Gagal mencatat tidak menggagalkan pembersihan.
+ */
+export const logPembersihan = pgTable(
+  "log_pembersihan",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    dijalankanPada: waktu("dijalankan_pada").notNull().defaultNow(),
+    sumber: text("sumber").notNull(),
+    /** Jadwal cron dari header x-vercel-cron-schedule, misalnya "0 4 * * *". */
+    jadwal: text("jadwal"),
+    kasus: integer("kasus"),
+    objekFoto: integer("objek_foto"),
+    /** Kode galat atau alasan tolak, misalnya gagal_storage atau ditolak_kunci_salah. */
+    kodeGalat: text("kode_galat"),
+  },
+  (t) => [
+    index("log_pembersihan_waktu_idx").on(t.dijalankanPada.desc()),
+    check("log_pembersihan_sumber_cek", sql`${t.sumber} IN ('cron', 'manual', 'kasus_baru')`),
+    check("log_pembersihan_jadwal_cek", sql`${t.jadwal} IS NULL OR ${t.jadwal} ~ '^[0-9*/,\\- ]{1,40}$'`),
+    check("log_pembersihan_kode_cek", sql`${t.kodeGalat} IS NULL OR ${t.kodeGalat} ~ '^[a-z0-9_]{1,60}$'`),
+    check(
+      "log_pembersihan_angka_cek",
+      sql`(${t.kasus} IS NULL OR ${t.kasus} >= 0) AND (${t.objekFoto} IS NULL OR ${t.objekFoto} >= 0)`,
+    ),
+    check(
+      "log_pembersihan_isi_cek",
+      sql`${t.kodeGalat} IS NOT NULL OR (${t.kasus} IS NOT NULL AND ${t.objekFoto} IS NOT NULL)`,
+    ),
   ],
 );

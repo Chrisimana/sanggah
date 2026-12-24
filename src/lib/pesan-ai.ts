@@ -18,30 +18,68 @@ export function teksBatasAi(batas: { perSesi: number; global: number }): string 
 export const PESAN_SIBUK_AI = "Layanan AI sedang sibuk, mencoba lagi";
 export const PESAN_MENUNGGU_GILIRAN = "Menunggu giliran";
 
-/** Pesan untuk pengguna per kode galat pemeriksaan AI. Tidak pernah menampilkan galat mentah. */
+export const TEKS_PERKIRAAN_WAKTU = "biasanya 1 sampai 4 menit";
+/** Pekerjaan berjalan di server (after), terpisah dari halaman. Dibuktikan uji tampilan: tutup lalu buka lagi. */
+export const TEKS_BOLEH_TUTUP =
+  "Halaman ini boleh ditutup. Pemeriksaan tetap berjalan di server; buka lagi kasus ini nanti untuk melihat hasilnya.";
+export const TEKS_MODE_TIRUAN = "Mode tiruan: tidak memanggil Google. Hasil disusun klien tiruan untuk uji tampilan.";
+
+/** "45 detik", "1 menit 5 detik". */
+export function teksLamaBerjalan(detik: number): string {
+  const d = Math.max(0, Math.floor(detik));
+  const m = Math.floor(d / 60);
+  const s = d % 60;
+  return m === 0 ? `${s} detik` : `${m} menit${s ? ` ${s} detik` : ""}`;
+}
+
+export const BUKAN_KARENA_FOTO = "Ini bukan karena foto Anda.";
+
+/** Kode galat yang berasal dari layanan AI, bukan dari foto. */
+const GALAT_LAYANAN = new Set(["sibuk", "antrean_penuh", "batas_waktu", "batas_panggilan", "keluaran_tidak_sah", "layanan_ai", "macet"]);
+
+/**
+ * Penyebab kegagalan pemeriksaan AI dalam bahasa sederhana. Tidak pernah menampilkan galat mentah.
+ * Untuk galat layanan, pesan menegaskan bahwa fotonya tidak salah. Langkah berikutnya: {@link langkahGagalAi}.
+ */
 export function pesanGagalAi(kode: string | null, sekarang: Date = new Date()): string {
   switch (kode) {
     case "kuota_habis":
       return `Kuota pemeriksaan AI hari ini sudah habis. Kasus contoh tetap bisa dibuka. Perkiraan tersedia kembali: ${formatWaktu(waktuResetKuota(sekarang).toISOString())} WIB.`;
     case "antrean_penuh":
-      return "Antrean layanan AI penuh lebih dari 60 detik. Coba lagi beberapa menit lagi.";
+      return `Terlalu banyak permintaan ke layanan AI dalam satu menit, jadi pemeriksaan tidak mendapat giliran. ${BUKAN_KARENA_FOTO}`;
     case "sibuk":
-      return "Layanan AI sedang sibuk dan belum menjawab setelah dicoba ulang. Coba lagi nanti.";
+      return `Layanan AI Google sedang sibuk dan belum menjawab setelah dicoba beberapa kali. ${BUKAN_KARENA_FOTO}`;
     case "batas_waktu":
-      return "Pemeriksaan melewati batas waktu 4 menit. Coba lagi.";
+      return `Layanan AI terlalu lama menjawab, jadi pemeriksaan melewati batas waktu 4 menit. ${BUKAN_KARENA_FOTO}`;
     case "batas_panggilan":
-      return "Pemeriksaan dihentikan karena mencapai batas permintaan ke layanan AI.";
+      return `Pemeriksaan mencapai batas permintaan ke layanan AI, biasanya karena layanan sibuk atau jawaban AI perlu diperbaiki. ${BUKAN_KARENA_FOTO}`;
     case "keluaran_tidak_sah":
-      return "Jawaban layanan AI tidak lolos pemeriksaan format, jadi tidak ada hasil yang disimpan. Coba lagi.";
+      return `Jawaban layanan AI tidak sesuai format yang diperiksa sistem, jadi tidak disimpan. Masalahnya ada di jawaban AI. ${BUKAN_KARENA_FOTO}`;
     case "foto_tidak_tersedia":
-      return "Foto bukti tidak bisa dibaca dari penyimpanan. Coba unggah ulang fotonya.";
+      return "Foto bukti tidak bisa diambil dari penyimpanan, jadi tidak bisa dikirim ke layanan AI.";
     case "foto_tidak_lengkap":
-      return "Ada foto bukti sah yang tidak ikut dibaca, jadi pemeriksaan dihentikan dan tidak dianggap selesai. Tidak ada hasil yang disimpan. Coba lagi.";
+      return "Ada foto bukti yang tidak ikut dibaca, jadi pemeriksaan dihentikan supaya hasilnya tidak setengah jalan.";
     case "macet":
-      return "Pemeriksaan berhenti tanpa kabar lebih dari 5 menit dan ditandai gagal. Coba lagi.";
+      return `Pemeriksaan berhenti tanpa kabar lebih dari 5 menit, biasanya karena server terputus. ${BUKAN_KARENA_FOTO}`;
     default:
-      return "Pemeriksaan gagal karena galat layanan. Coba lagi.";
+      return `Layanan AI gagal memproses permintaan. ${BUKAN_KARENA_FOTO}`;
   }
+}
+
+/** Langkah berikutnya untuk seller setelah pemeriksaan gagal. Kosong bila pesan penyebab sudah memuatnya (kuota habis). */
+export function langkahGagalAi(kode: string | null, o: { bisaLanjut?: boolean } = {}): string {
+  if (kode === "kuota_habis") return "";
+  if (o.bisaLanjut) {
+    return "Hasil baca foto sudah tersimpan. Tunggu beberapa menit, lalu tekan Lanjutkan pemeriksaan. Foto tidak dibaca ulang dan tidak memakai jatah pemeriksaan harian.";
+  }
+  if (kode === "foto_tidak_tersedia") {
+    return "Muat ulang halaman ini. Bila foto tidak tampil di daftar bukti, buat kasus baru dan unggah ulang fotonya.";
+  }
+  if (kode === "foto_tidak_lengkap") return "Jalankan pemeriksaan lagi. Pemeriksaan ulang memakai satu jatah pemeriksaan harian.";
+  if (!kode || GALAT_LAYANAN.has(kode)) {
+    return "Tunggu beberapa menit, lalu jalankan pemeriksaan lagi. Pemeriksaan ulang memakai satu jatah pemeriksaan harian.";
+  }
+  return "Jalankan pemeriksaan lagi beberapa menit lagi.";
 }
 
 export const LABEL_ARAH_TEMUAN = {
@@ -104,7 +142,7 @@ export function pesanGagalArgumen(kode: string | null, sekarang: Date = new Date
     case "keluaran_tidak_sah":
       return "Jawaban Pembela atau Penguji tidak lolos pemeriksaan, jadi tidak disimpan.";
     case "sibuk":
-      return "Layanan AI sedang sibuk dan belum menjawab setelah dicoba ulang.";
+      return `Layanan AI sedang sibuk dan belum menjawab setelah dicoba ulang. ${BUKAN_KARENA_FOTO}`;
     case "macet":
       return "Uji argumen berhenti tanpa kabar lebih dari 5 menit.";
     default:

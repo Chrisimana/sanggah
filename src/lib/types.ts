@@ -209,8 +209,14 @@ export interface Pemeriksaan {
   kekuatanKoordinator: Kekuatan | null;
   catatanPembela: string | null;
   risikoPenguji: string | null;
-  /** Sudah berapa kali uji argumen dilanjutkan (maks 1). */
+  /** Sudah berapa kali pemeriksaan atau uji argumen dilanjutkan (maks 1). */
   lanjutan: number;
+  /** Pemeriksaan gagal setelah foto terbaca: bisa dilanjutkan sekali tanpa membaca foto ulang. */
+  bisaLanjutkan?: boolean;
+  /** Uji argumen gagal atau belum: bisa dilanjutkan sekali per baris (juga pada baris lanjutan pemeriksaan). */
+  bisaLanjutkanArgumen?: boolean;
+  /** Detik sejak pekerjaan dimulai saat halaman disusun server (hanya pemeriksaan yang berjalan). */
+  detikBerjalan?: number | null;
 }
 
 /** Kasus seperti yang dilihat satu pengunjung (hasil query dengan pemeriksaan kepemilikan). */
@@ -253,6 +259,8 @@ export interface Kasus {
   klaimSeller: string | null;
   /** true setelah ada pemeriksaan AI apa pun: foto lama tidak bisa dihapus atau diganti jenisnya. */
   fotoTerkunci: boolean;
+  /** Hanya di komputer pengembang (SANGGAH_AI_TIRUAN=1, bukan produksi): pemeriksaan memakai klien tiruan. */
+  aiTiruan?: boolean;
 }
 
 /** Langkah agen pada kasus contoh, dengan nama alat yang sama seperti agen asli. */

@@ -15,7 +15,7 @@ export function Footer() {
           <a href={SUMBER_ATURAN.url} className="text-tinta underline" rel="noreferrer" target="_blank">
             seller.shopee.co.id/edu/article/24725
           </a>
-          , per {SUMBER_ATURAN.tanggalTeks}.
+          , per {SUMBER_ATURAN.tanggalTeks}, dicek {SUMBER_ATURAN.dicekPadaTeks}.
         </p>
         {/* Tautan privasi dipisah dari paragraf agar mudah ditemukan. */}
         <p>

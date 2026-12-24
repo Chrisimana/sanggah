@@ -9,12 +9,14 @@ import {
   type HasilPenguji,
   type MasukanArgumen,
 } from "@/lib/agen/argumen";
-import { buatKlienGemini } from "@/lib/agen/klien-model";
-import { batasPemeriksaanDariEnv, JATAH_LANJUTAN, konfigurasiDariEnv, type KonfigurasiAgen } from "@/lib/agen/konfigurasi";
+import { buatKlienGemini, type KlienModel } from "@/lib/agen/klien-model";
+import { buatKlienTiruan, modeAiTiruan } from "@/lib/agen/klien-tiruan";
+import { batasPemeriksaanDariEnv, konfigurasiDariEnv, type KonfigurasiAgen } from "@/lib/agen/konfigurasi";
 import {
   GalatAgen,
   JUDUL_ALAT,
   jalankanKoordinator,
+  type BacaFotoTersimpan,
   type CatatanAgen,
   type DataKasusAgen,
   type HasilAgen,
@@ -22,8 +24,8 @@ import {
   type LangkahRencana,
   type NamaAlat,
 } from "@/lib/agen/koordinator";
-import { buatAnggaran, type Anggaran } from "@/lib/agen/pemanggil";
-import type { FotoMasukan } from "@/lib/agen/periksa-foto";
+import { buatAnggaran, jatahLanjutanArgumen, type Anggaran } from "@/lib/agen/pemanggil";
+import type { FotoMasukan, PengamatanFoto } from "@/lib/agen/periksa-foto";
 import { PESAN_KASUS_CONTOH_AI } from "@/lib/pesan-ai";
 import type { IdSyarat, JenisFoto, KategoriRetur, Kekuatan } from "@/lib/types";
 import { MAKS_BYTE_FOTO, periksaGambar } from "@/lib/validasi-gambar";
@@ -33,6 +35,7 @@ import { cariBarisKasus } from "./kasus-repo";
 import { tandaiMacet } from "./macet";
 import { susunIsiBantahan } from "@/lib/isi-bantahan";
 import { STATUS_PEMERIKSAAN_AKTIF as AKTIF } from "@/lib/status-pemeriksaan";
+import { bisaLanjutkanArgumen } from "@/lib/status-pemeriksaan";
 import { ambilJatahPemeriksaan, jatahPermintaan, pesanKuotaHabis, sisaHarian, teksTersediaKembali } from "./kuota-ai";
 import { bacaObjek } from "./storage";
 
@@ -77,17 +80,21 @@ export async function mulaiPemeriksaanAi(sesiId: string, alamat: string, persetu
   const k = await cariBarisKasus(sesiId, alamat);
   if (!k) throw new GalatPengguna("Kasus tidak ditemukan.", 404);
   if (k.contoh) throw new GalatPengguna(PESAN_KASUS_CONTOH_AI, 403);
-  if (!process.env.GEMINI_API_KEY) throw new GalatPengguna("Pemeriksaan AI belum tersedia di server ini.", 503);
+  const tiruan = modeAiTiruan();
+  if (!tiruan && !process.env.GEMINI_API_KEY) throw new GalatPengguna("Pemeriksaan AI belum tersedia di server ini.", 503);
   await tandaiMacet(k.id);
 
   const cfg = konfigurasiDariEnv(process.env);
   const batas = batasPemeriksaanDariEnv(process.env);
   const db = ambilDb();
 
-  // Batas harian pemeriksaan mengikuti sisa kuota model foto (dan model agen).
-  const sisaFoto = (await sisaHarian(cfg.modelFoto)) + (cfg.modelFotoCadangan ? await sisaHarian(cfg.modelFotoCadangan) : 0);
-  const sisaAgen = await sisaHarian(cfg.modelAgen);
-  if (sisaFoto < 1 || sisaAgen < 3) throw new GalatPengguna(pesanKuotaHabis(), 429);
+  // Batas harian pemeriksaan mengikuti sisa kuota model foto (dan model agen). Cadangan hanya dihitung bila aktif.
+  // Mode tiruan (hanya di komputer pengembang) tidak memakai kuota apa pun.
+  if (!tiruan) {
+    const sisaFoto = (await sisaHarian(cfg.modelFoto)) + (cfg.modelFotoCadangan ? await sisaHarian(cfg.modelFotoCadangan) : 0);
+    const sisaAgen = await sisaHarian(cfg.modelAgen);
+    if (sisaFoto < 1 || sisaAgen < 3) throw new GalatPengguna(pesanKuotaHabis(), 429);
+  }
 
   try {
     return await db.transaction(async (tx) => {
@@ -110,7 +117,7 @@ export async function mulaiPemeriksaanAi(sesiId: string, alamat: string, persetu
         )
         .limit(1);
       if (aktif) throw new GalatPengguna("Pemeriksaan kasus ini masih berjalan.", 409);
-      const jatah = await ambilJatahPemeriksaan(tx, sesiId, batas);
+      const jatah = tiruan ? "ok" : await ambilJatahPemeriksaan(tx, sesiId, batas);
       if (jatah === "sesi") {
         throw new GalatPengguna(
           `Batas ${batas.perSesi} pemeriksaan AI per hari untuk sesi ini sudah tercapai. Kasus contoh tetap bisa dibuka. Perkiraan tersedia kembali: ${teksTersediaKembali()}.`,
@@ -425,6 +432,21 @@ async function tandaiGagal(pemeriksaanId: string, kasusId: string, sesiId: strin
   });
 }
 
+/** Hasil baca foto disimpan segera setelah langkah periksa_foto selesai, sebelum langkah berikutnya. */
+async function simpanBacaFotoDb(pemeriksaanId: string, h: BacaFotoTersimpan) {
+  await ambilDb()
+    .update(pemeriksaan)
+    .set({ pengamatanFoto: h.pengamatan, modelFoto: h.model, diperbaruiPada: sql`now()` })
+    .where(and(eq(pemeriksaan.id, pemeriksaanId), eq(pemeriksaan.status, "berjalan")));
+}
+
+/** Klien model untuk satu pekerjaan: klien Gemini, atau klien tiruan di komputer pengembang. */
+function buatKlien(kunci: string | undefined, data: DataKasusAgen | null): KlienModel {
+  if (modeAiTiruan()) return buatKlienTiruan(data);
+  if (!kunci) throw new GalatAgen("layanan_ai");
+  return buatKlienGemini(kunci);
+}
+
 /** Dijalankan di latar belakang (after). Tidak pernah melempar galat. */
 export async function jalankanPemeriksaanAi(pemeriksaanId: string): Promise<void> {
   const db = ambilDb();
@@ -434,24 +456,31 @@ export async function jalankanPemeriksaanAi(pemeriksaanId: string): Promise<void
       .update(pemeriksaan)
       .set({ status: "berjalan", dimulaiPada: sql`now()`, diperbaruiPada: sql`now()` })
       .where(and(eq(pemeriksaan.id, pemeriksaanId), eq(pemeriksaan.status, "menunggu"), eq(pemeriksaan.sumber, "ai")))
-      .returning({ kasusId: pemeriksaan.kasusId, sesiId: pemeriksaan.sesiId });
+      .returning({ kasusId: pemeriksaan.kasusId, sesiId: pemeriksaan.sesiId, pengamatanFoto: pemeriksaan.pengamatanFoto, modelFoto: pemeriksaan.modelFoto });
     if (!p) return;
     info = p;
-    const kunci = process.env.GEMINI_API_KEY;
-    if (!kunci) throw new GalatAgen("layanan_ai");
     const cfg = konfigurasiDariEnv(process.env);
     const mulaiMs = Date.now();
-    const anggaran = buatAnggaran(cfg.maksPanggilan, cfg.maksUlangan);
+    // Lanjutan pemeriksaan yang gagal: hasil baca foto disalin dari pemeriksaan sebelumnya, model foto tidak dipanggil.
+    const tersimpan: BacaFotoTersimpan | null =
+      p.pengamatanFoto && p.modelFoto ? { pengamatan: p.pengamatanFoto as PengamatanFoto, model: p.modelFoto } : null;
+    const anggaran = buatAnggaran(cfg.maksPanggilan, cfg.maksUlangan, tersimpan ? 0 : cfg.maksUlanganFoto);
     const { data, barisBukti } = await muatDataAgen(p.kasusId);
-    const hasil = await jalankanKoordinator(data, {
-      ...portPanggilDb(kunci, cfg),
-      catat: catatanDb(pemeriksaanId),
-      ambilFoto: (nomor) => ambilFotoDb(p.kasusId, nomor),
-      anggaran,
-    });
+    const klien = buatKlien(process.env.GEMINI_API_KEY, data);
+    const hasil = await jalankanKoordinator(
+      data,
+      {
+        ...portPanggilDb(klien, cfg),
+        catat: catatanDb(pemeriksaanId),
+        ambilFoto: (nomor) => ambilFotoDb(p.kasusId, nomor),
+        anggaran,
+        simpanBacaFoto: (h) => simpanBacaFotoDb(pemeriksaanId, h),
+      },
+      { bacaFotoTersimpan: tersimpan },
+    );
     await simpanHasil(pemeriksaanId, p.kasusId, p.sesiId, hasil, barisBukti);
     info = null; // Koordinator selesai: kegagalan berikutnya hanya menyangkut uji argumen.
-    await jalankanFaseArgumen(pemeriksaanId, { kunci, cfg, anggaran, batasWaktuMs: cfg.batasWaktuPekerjaanMs - (Date.now() - mulaiMs) });
+    await jalankanFaseArgumen(pemeriksaanId, { klien, cfg, anggaran, batasWaktuMs: cfg.batasWaktuPekerjaanMs - (Date.now() - mulaiMs) });
   } catch (e) {
     const kode = e instanceof GalatAgen ? e.kode : "galat_internal";
     // Hanya kode dan nama galat yang dicatat; tidak ada isi foto, chat, atau jawaban model.
@@ -475,6 +504,8 @@ export interface StatusPemeriksaanAi {
   statusArgumen: "belum" | "berjalan" | "selesai" | "gagal";
   kodeGalat: string | null;
   sibuk: boolean;
+  /** Detik sejak pekerjaan yang sedang berjalan dimulai, dihitung database. */
+  detik: number;
   langkah: { urutan: number; judul: string; hasil: string | null; status: string }[];
 }
 
@@ -490,7 +521,7 @@ export async function statusPemeriksaanTerbaru(sesiId: string, alamat: string): 
     .orderBy(desc(pemeriksaan.dibuatPada), desc(pemeriksaan.id))
     .limit(1);
   if (!p) return null;
-  const [langkah, [terakhir]] = await Promise.all([
+  const [langkah, [terakhir], [lama]] = await Promise.all([
     db.select().from(langkahAgen).where(eq(langkahAgen.pemeriksaanId, p.id)).orderBy(asc(langkahAgen.urutan)),
     db
       .select({ galat: schema.panggilanModel.galat })
@@ -498,12 +529,21 @@ export async function statusPemeriksaanTerbaru(sesiId: string, alamat: string): 
       .where(eq(schema.panggilanModel.pemeriksaanId, p.id))
       .orderBy(desc(schema.panggilanModel.urutan))
       .limit(1),
+    // Pekerjaan pertama dihitung dari dimulai_pada. Uji argumen yang dilanjutkan dihitung dari catatan "melanjutkan".
+    db.execute<{ detik: number }>(sql`
+      SELECT GREATEST(0, EXTRACT(EPOCH FROM now() - COALESCE(
+        CASE WHEN p.status = 'selesai' AND p.lanjutan > 0 THEN
+          (SELECT max(l.dibuat_pada) FROM log_aktivitas l WHERE l.pemeriksaan_id = p.id AND l.pelaku = 'seller')
+        END,
+        p.dimulai_pada, p.dibuat_pada)))::int AS detik
+      FROM pemeriksaan p WHERE p.id = ${p.id}`).then((r) => r.rows),
   ]);
   return {
     id: p.id,
     status: p.status,
     statusArgumen: p.statusArgumen,
     kodeGalat: p.kodeGalat,
+    detik: Number(lama?.detik ?? 0),
     sibuk: (p.status === "berjalan" || p.statusArgumen === "berjalan") && !!terakhir?.galat && ["429", "500", "503", "504"].includes(terakhir.galat),
     langkah: langkah.map((l) => ({ urutan: l.urutan, judul: l.judul, hasil: l.hasil, status: l.status })),
   };
@@ -511,12 +551,14 @@ export async function statusPemeriksaanTerbaru(sesiId: string, alamat: string): 
 
 // ---------- Uji argumen: Pembela dan Penguji ----------
 
-function portPanggilDb(kunci: string, cfg: KonfigurasiAgen) {
+function portPanggilDb(klien: KlienModel, cfg: KonfigurasiAgen) {
+  const tiruan = modeAiTiruan();
   return {
-    klien: buatKlienGemini(kunci),
+    klien,
     konfigurasi: cfg,
+    // Mode tiruan tidak memakai kuota model.
     jatah: (model: string, saatMenunggu: () => Promise<void>, sinyal: AbortSignal) =>
-      jatahPermintaan({ model, maksTungguMs: cfg.maksTungguGiliranMs, saatMenunggu, tidur, sinyal }),
+      tiruan ? Promise.resolve() : jatahPermintaan({ model, maksTungguMs: cfg.maksTungguGiliranMs, saatMenunggu, tidur, sinyal }),
     tidur,
     sekarang: () => Date.now(),
   };
@@ -707,7 +749,7 @@ async function tandaiArgumenGagal(pemeriksaanId: string, kasusId: string, sesiId
 /** Pembela lalu Penguji. Tidak pernah melempar galat; kegagalan dicatat di status_argumen. */
 async function jalankanFaseArgumen(
   pemeriksaanId: string,
-  o: { kunci: string; cfg: KonfigurasiAgen; anggaran: Anggaran; batasWaktuMs: number },
+  o: { klien: KlienModel; cfg: KonfigurasiAgen; anggaran: Anggaran; batasWaktuMs: number },
 ) {
   let info: { kasusId: string; sesiId: string | null } | null = null;
   try {
@@ -724,7 +766,7 @@ async function jalankanFaseArgumen(
     await jalankanUjiArgumen(
       masukan,
       {
-        ...portPanggilDb(o.kunci, o.cfg),
+        ...portPanggilDb(o.klien, o.cfg),
         catat,
         anggaran: o.anggaran,
         simpanPembela: (h) => simpanPembelaDb(pemeriksaanId, p.kasusId, p.sesiId, h, idPerNomor),
@@ -745,63 +787,148 @@ async function jalankanFaseArgumen(
   }
 }
 
+// ---------- Lanjutkan pemeriksaan yang gagal ----------
+
+/** Nomor B dari hasil baca foto yang tersimpan. */
+function nomorDariPengamatan(pengamatan: unknown): number[] {
+  const foto = (pengamatan as { foto?: { bukti?: unknown }[] } | null)?.foto;
+  if (!Array.isArray(foto)) return [];
+  return foto.map((f) => (typeof f?.bukti === "string" ? Number(f.bukti.slice(1)) : NaN)).filter((n) => Number.isInteger(n));
+}
+
+export type JenisLanjutan = "pemeriksaan" | "argumen";
+
 /**
- * Lanjutkan uji argumen yang gagal (atau belum pernah jalan) tanpa membaca foto ulang.
- * Sekali per pemeriksaan, jatah baru 2 + 2, tidak dihitung ke kuota pemeriksaan sesi.
+ * Satu tombol "Lanjutkan" untuk dua keadaan, sekali per pemeriksaan, tidak dihitung ke kuota pemeriksaan sesi:
+ * - pemeriksaan gagal setelah foto terbaca: baris pemeriksaan BARU dengan hasil baca foto yang tersimpan
+ *   (model foto tidak dipanggil lagi) yang menunjuk asalnya lewat lanjutan_dari; baris lama ditandai lanjutan 1;
+ *   baris lanjutan tidak bisa dilanjutkan lagi sebagai pemeriksaan;
+ * - uji argumen gagal atau belum jalan: Pembela dan Penguji dijalankan lagi pada baris yang sama.
  */
-export async function lanjutkanUjiArgumen(sesiId: string, alamat: string): Promise<string> {
+export async function lanjutkanPemeriksaan(sesiId: string, alamat: string): Promise<{ jenis: JenisLanjutan; id: string }> {
   const k = await cariBarisKasus(sesiId, alamat);
   if (!k) throw new GalatPengguna("Kasus tidak ditemukan.", 404);
   if (k.contoh) throw new GalatPengguna(PESAN_KASUS_CONTOH_AI, 403);
-  if (!process.env.GEMINI_API_KEY) throw new GalatPengguna("Pemeriksaan AI belum tersedia di server ini.", 503);
+  const tiruan = modeAiTiruan();
+  if (!tiruan && !process.env.GEMINI_API_KEY) throw new GalatPengguna("Pemeriksaan AI belum tersedia di server ini.", 503);
   await tandaiMacet(k.id);
   const cfg = konfigurasiDariEnv(process.env);
-  if ((await sisaHarian(cfg.modelAgen)) < JATAH_LANJUTAN.utama) throw new GalatPengguna(pesanKuotaHabis(), 429);
+  if (!tiruan && (await sisaHarian(cfg.modelAgen)) < 3) throw new GalatPengguna(pesanKuotaHabis(), 429);
   const db = ambilDb();
-  return db.transaction(async (tx) => {
-    await kunciKasus(tx, k.id);
-    const [p] = await tx
-      .select()
-      .from(pemeriksaan)
-      .where(and(eq(pemeriksaan.kasusId, k.id), eq(pemeriksaan.sesiId, sesiId)))
-      .orderBy(desc(pemeriksaan.dibuatPada), desc(pemeriksaan.id))
-      .limit(1);
-    if (!p || p.sumber !== "ai" || p.status !== "selesai") throw new GalatPengguna("Belum ada hasil pemeriksaan AI untuk dilanjutkan.", 409);
-    if (p.statusArgumen === "berjalan") throw new GalatPengguna("Uji argumen masih berjalan.", 409);
-    if (p.statusArgumen === "selesai") throw new GalatPengguna("Uji argumen sudah selesai.", 409);
-    if (p.lanjutan >= 1) {
-      throw new GalatPengguna("Uji argumen hanya bisa dilanjutkan satu kali. Jalankan pemeriksaan baru bila perlu.", 409);
-    }
-    const [u] = await tx
-      .update(pemeriksaan)
-      .set({ statusArgumen: "berjalan", kodeGalatArgumen: null, lanjutan: sql`${pemeriksaan.lanjutan} + 1`, diperbaruiPada: sql`now()` })
-      .where(and(eq(pemeriksaan.id, p.id), inArray(pemeriksaan.statusArgumen, ["gagal", "belum"]), eq(pemeriksaan.lanjutan, 0)))
-      .returning({ id: pemeriksaan.id });
-    if (!u) throw new GalatPengguna("Uji argumen masih berjalan.", 409);
-    await tx.insert(schema.logAktivitas).values({
-      kasusId: k.id,
-      sesiId,
-      pemeriksaanId: p.id,
-      pelaku: "seller",
-      aksi: "Melanjutkan uji argumen tanpa membaca foto ulang",
+  try {
+    return await db.transaction(async (tx) => {
+      await kunciKasus(tx, k.id);
+      const [p] = await tx
+        .select()
+        .from(pemeriksaan)
+        .where(and(eq(pemeriksaan.kasusId, k.id), eq(pemeriksaan.sesiId, sesiId)))
+        .orderBy(desc(pemeriksaan.dibuatPada), desc(pemeriksaan.id))
+        .limit(1);
+      if (!p || p.sumber !== "ai") throw new GalatPengguna("Belum ada pemeriksaan AI untuk dilanjutkan.", 409);
+      if ((AKTIF as readonly string[]).includes(p.status) || p.statusArgumen === "berjalan") {
+        throw new GalatPengguna("Pemeriksaan kasus ini masih berjalan.", 409);
+      }
+
+      if (p.status === "gagal") {
+        if (!p.pengamatanFoto || !p.modelFoto) {
+          throw new GalatPengguna("Foto belum sempat dibaca pada pemeriksaan ini, jadi tidak ada yang bisa dilanjutkan. Jalankan pemeriksaan baru.", 409);
+        }
+        if (p.lanjutanDari !== null) {
+          throw new GalatPengguna("Pemeriksaan lanjutan tidak bisa dilanjutkan lagi. Jalankan pemeriksaan baru bila perlu.", 409);
+        }
+        if (p.lanjutan >= 1) throw new GalatPengguna("Pemeriksaan ini sudah pernah dilanjutkan. Jalankan pemeriksaan baru bila perlu.", 409);
+        // Hasil baca hanya dipakai jika foto sah yang bisa dibaca masih sama persis.
+        const sekarang = await tx
+          .select({ nomor: bukti.nomor })
+          .from(bukti)
+          .where(and(eq(bukti.kasusId, k.id), eq(bukti.status, "sah"), isNotNull(bukti.kunciObjek)));
+        const dibaca = new Set(nomorDariPengamatan(p.pengamatanFoto));
+        const sama = sekarang.length === dibaca.size && sekarang.every((b) => dibaca.has(b.nomor!));
+        if (!sama) throw new GalatPengguna("Foto bukti berubah sejak dibaca. Jalankan pemeriksaan baru agar semua foto ikut dibaca.", 409);
+        const [lama] = await tx
+          .update(pemeriksaan)
+          .set({ lanjutan: 1, diperbaruiPada: sql`now()` })
+          .where(and(eq(pemeriksaan.id, p.id), eq(pemeriksaan.status, "gagal"), eq(pemeriksaan.lanjutan, 0)))
+          .returning({ id: pemeriksaan.id });
+        if (!lama) throw new GalatPengguna("Pemeriksaan ini sudah pernah dilanjutkan.", 409);
+        const [baru] = await tx
+          .insert(pemeriksaan)
+          .values({
+            kasusId: k.id,
+            sesiId,
+            sumber: "ai",
+            model: cfg.modelAgen,
+            status: "menunggu",
+            persetujuanAiPada: p.persetujuanAiPada,
+            pengamatanFoto: p.pengamatanFoto,
+            modelFoto: p.modelFoto,
+            // Penanda baris lanjutan (indeks unik: satu lanjutan per pemeriksaan). Kolom lanjutan tetap 0, jadi uji
+            // argumennya masih bisa dilanjutkan satu kali bila Pembela atau Penguji gagal.
+            lanjutanDari: p.id,
+          })
+          .returning({ id: pemeriksaan.id });
+        await tx.insert(schema.logAktivitas).values({
+          kasusId: k.id,
+          sesiId,
+          pemeriksaanId: baru.id,
+          pelaku: "seller",
+          aksi: "Melanjutkan pemeriksaan yang gagal tanpa membaca foto ulang",
+        });
+        return { jenis: "pemeriksaan" as const, id: baru.id };
+      }
+
+      // Pemeriksaan selesai: sama dengan bisaLanjutkanArgumen (dipakai tampilan), dengan pesan per alasan.
+      if (p.status !== "selesai") throw new GalatPengguna("Belum ada hasil pemeriksaan AI untuk dilanjutkan.", 409);
+      if (p.statusArgumen === "selesai") throw new GalatPengguna("Uji argumen sudah selesai.", 409);
+      if (p.lanjutan >= 1) {
+        throw new GalatPengguna("Uji argumen pemeriksaan ini sudah pernah dilanjutkan. Jalankan pemeriksaan baru bila perlu.", 409);
+      }
+      if (!bisaLanjutkanArgumen(p)) throw new GalatPengguna("Uji argumen belum bisa dilanjutkan.", 409);
+      const [u] = await tx
+        .update(pemeriksaan)
+        .set({ statusArgumen: "berjalan", kodeGalatArgumen: null, lanjutan: sql`${pemeriksaan.lanjutan} + 1`, diperbaruiPada: sql`now()` })
+        .where(and(eq(pemeriksaan.id, p.id), inArray(pemeriksaan.statusArgumen, ["gagal", "belum"]), eq(pemeriksaan.lanjutan, 0)))
+        .returning({ id: pemeriksaan.id });
+      if (!u) throw new GalatPengguna("Uji argumen masih berjalan.", 409);
+      await tx.insert(schema.logAktivitas).values({
+        kasusId: k.id,
+        sesiId,
+        pemeriksaanId: p.id,
+        pelaku: "seller",
+        aksi: "Melanjutkan uji argumen tanpa membaca foto ulang",
+      });
+      return { jenis: "argumen" as const, id: p.id };
     });
-    return p.id;
-  });
+  } catch (e) {
+    if (galatUnik(e)) throw new GalatPengguna("Pemeriksaan kasus ini masih berjalan.", 409);
+    throw e;
+  }
+}
+
+/** Nama lama, dipertahankan untuk pemanggil yang hanya melanjutkan uji argumen. */
+export async function lanjutkanUjiArgumen(sesiId: string, alamat: string): Promise<string> {
+  return (await lanjutkanPemeriksaan(sesiId, alamat)).id;
 }
 
 /** Dijalankan di latar belakang (after). Tidak pernah melempar galat. */
 export async function jalankanLanjutanArgumen(pemeriksaanId: string): Promise<void> {
-  const kunci = process.env.GEMINI_API_KEY;
   const cfg = konfigurasiDariEnv(process.env);
-  if (!kunci) {
-    const [p] = await ambilDb().select({ kasusId: pemeriksaan.kasusId, sesiId: pemeriksaan.sesiId }).from(pemeriksaan).where(eq(pemeriksaan.id, pemeriksaanId));
-    if (p) await tandaiArgumenGagal(pemeriksaanId, p.kasusId, p.sesiId, "layanan_ai").catch(() => {});
+  const [p] = await ambilDb()
+    .select({ kasusId: pemeriksaan.kasusId, sesiId: pemeriksaan.sesiId, jumlahPanggilan: pemeriksaan.jumlahPanggilan, jumlahUlangan: pemeriksaan.jumlahUlangan })
+    .from(pemeriksaan)
+    .where(eq(pemeriksaan.id, pemeriksaanId));
+  if (!p) return;
+  let klien: KlienModel;
+  try {
+    klien = buatKlien(process.env.GEMINI_API_KEY, null);
+  } catch {
+    await tandaiArgumenGagal(pemeriksaanId, p.kasusId, p.sesiId, "layanan_ai").catch(() => {});
     return;
   }
   await jalankanFaseArgumen(pemeriksaanId, {
-    kunci,
+    klien,
     cfg,
-    anggaran: buatAnggaran(JATAH_LANJUTAN.utama, JATAH_LANJUTAN.ulangan),
+    anggaran: jatahLanjutanArgumen(p),
     batasWaktuMs: cfg.batasWaktuPekerjaanMs,
   });
 }

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { kunciCronSah } from "../src/lib/kunci-cron";
+import { jamDariCron, umurTerlamaJam, UMUR_HAPUS_MAKS_JAM } from "../src/lib/jadwal-bersih";
 import { periksaVariabel, VARIABEL_WAJIB } from "../src/lib/cek-env";
 import { susunOriginCors } from "../src/storage/cors";
 import { alamatSitus } from "../src/lib/situs";
@@ -190,15 +191,20 @@ describe("pembersihan kasus kedaluwarsa (tiruan)", () => {
 const baca = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 describe("konfigurasi deploy", () => {
-  it("vercel.json: region sin1 dan satu cron harian ke /api/bersihkan", () => {
+  it("vercel.json: region sin1 dan cron harian ke /api/bersihkan yang menjaga batas 48 jam", () => {
     const v = JSON.parse(baca("vercel.json"));
     assert.deepEqual(v.regions, ["sin1"]);
-    assert.equal(v.crons.length, 1);
-    assert.equal(v.crons[0].path, "/api/bersihkan");
-    const [menit, jam, ...sisa] = v.crons[0].schedule.split(" ");
-    assert.match(menit, /^\d+$/);
-    assert.match(jam, /^\d+$/);
-    assert.deepEqual(sisa, ["*", "*", "*"]);
+    assert.ok(v.crons.length >= 1);
+    const jam: number[] = [];
+    for (const c of v.crons) {
+      assert.equal(c.path, "/api/bersihkan");
+      const j = jamDariCron(c.schedule);
+      assert.notEqual(j, null, `jadwal harian sederhana: ${c.schedule}`);
+      jam.push(j!);
+    }
+    // Hobby: jalan kapan saja dalam jamnya dan tidak diulang. Tetap <= 48 jam walau satu putaran terlewat.
+    assert.ok(umurTerlamaJam(jam) <= UMUR_HAPUS_MAKS_JAM, `umur terlama ${umurTerlamaJam(jam)} jam`);
+    assert.ok(umurTerlamaJam(jam, 1) <= UMUR_HAPUS_MAKS_JAM, `umur terlama bila satu terlewat ${umurTerlamaJam(jam, 1)} jam`);
   });
   it("maxDuration paling tinggi 300 detik dan batas kerja pemeriksaan 270 detik", () => {
     for (const p of ["src/app/api/kasus/[id]/periksa/route.ts", "src/app/api/kasus/[id]/periksa/lanjut/route.ts", "src/app/api/bersihkan/route.ts"]) {

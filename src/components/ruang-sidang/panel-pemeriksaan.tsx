@@ -3,7 +3,6 @@
 import {
   ATURAN_SHOPEE,
   CATATAN_FOTO_PACKING,
-  CATATAN_PERLU_DICEK_ULANG,
   SUMBER_ATURAN,
   namaSyarat,
   namaSyaratDariKode,
@@ -100,7 +99,7 @@ function SumberAturan() {
       <a href={SUMBER_ATURAN.url} target="_blank" rel="noreferrer" className="underline">
         seller.shopee.co.id/edu/article/24725
       </a>
-      , per {SUMBER_ATURAN.tanggalTeks}.
+      , per {SUMBER_ATURAN.tanggalTeks}, dicek {SUMBER_ATURAN.dicekPadaTeks}.
     </>
   );
 }
@@ -112,11 +111,6 @@ function SyaratAkanDicek({ kasus }: { kasus: Kasus }) {
     <section aria-labelledby="judul-syarat-tunggu">
       <h3 id="judul-syarat-tunggu" className="text-sedang">Syarat bukti yang akan dicek</h3>
       <p className="mt-1 font-bold">{aturan.judul}</p>
-      {aturan.perluDicekUlang && (
-        <p className="mt-2 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
-          <strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}
-        </p>
-      )}
       <ul className="mt-3 border-y border-garis">
         {aturan.syarat.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-garis px-1 py-2.5 first:border-t-0">
@@ -145,7 +139,7 @@ function BelumAdaHasil({ kasus }: { kasus: Kasus }) {
   }
   return (
     <div className="space-y-[var(--spacing-blok)]">
-      {p?.status === "Gagal" && <PesanGagal p={p} />}
+      {p?.status === "Gagal" && <PesanGagal kasus={kasus} p={p} />}
       {p?.status === "Gagal" && p.rencana.length > 0 && (
         <section aria-labelledby="judul-langkah-gagal">
           <h3 id="judul-langkah-gagal" className="text-sedang">Langkah terakhir</h3>
@@ -235,7 +229,7 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
       )}
       {baru && !baruBerjalan && (
         <div className="space-y-2">
-          <PesanGagal p={baru} />
+          <PesanGagal kasus={kasus} p={baru} />
           <p className="text-kecil font-bold">
             Hasil pemeriksaan sebelumnya di bawah tetap berlaku, termasuk keputusan Anda atasnya.
           </p>
@@ -262,11 +256,6 @@ export function PanelPemeriksaan({ kasus }: { kasus: Kasus }) {
       <section aria-labelledby="judul-syarat">
         <h3 id="judul-syarat" className="text-sedang">Syarat bukti Shopee</h3>
         <p className="mt-1 font-bold">{aturan.judul}</p>
-        {aturan.perluDicekUlang && (
-          <p className="mt-2 border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
-            <strong>Perlu dicek ulang.</strong> {CATATAN_PERLU_DICEK_ULANG}
-          </p>
-        )}
         <ul className="mt-3 border-y border-garis">
           {p.syarat.map((s) => {
             const merujuk = terpilih !== null && s.status !== "Kurang" && s.bukti.includes(terpilih);

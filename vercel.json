@@ -2,9 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["sin1"],
   "crons": [
-    {
-      "path": "/api/bersihkan",
-      "schedule": "0 20 * * *"
-    }
+    { "path": "/api/bersihkan", "schedule": "0 4 * * *" },
+    { "path": "/api/bersihkan", "schedule": "0 12 * * *" },
+    { "path": "/api/bersihkan", "schedule": "0 20 * * *" }
   ]
 }

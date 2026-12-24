@@ -5,6 +5,7 @@ import { ATURAN_SHOPEE } from "@/data/aturan-shopee";
 import { JENIS_FOTO_AWAL, JENIS_FOTO_RETUR } from "@/lib/foto-dibaca";
 import type { JenisFoto, KategoriRetur } from "@/lib/types";
 import type { JawabanModel, PermintaanModel } from "./klien-model";
+import { galatZod, KumpulanGalat, potongTeksPanjang, type GalatBerkode } from "./rapikan-jawaban";
 
 /**
  * Alat periksa_foto: membaca foto bukti dan membandingkan foto awal dengan foto retur.
@@ -21,11 +22,11 @@ Langkah 1. Untuk setiap foto, isi kualitas (jelas, kurang_jelas, atau tidak_terb
 
 Langkah 2 (tahap a). Daftarkan setiap bagian barang yang terlihat di foto awal (foto packing atau foto label resi). Tulis nama bagian dan cirinya: warna, bentuk, dan letaknya pada barang.
 
-Langkah 3 (tahap b). Cari setiap bagian dari langkah 2 di foto barang retur. Pilih satu status:
-- terlihat: bagian itu tampak di foto retur.
-- tempatnya_terlihat_kosong: tempat bagian itu seharusnya berada tampak jelas di foto retur dan kosong. Contoh netral: kotak aksesori terlihat terbuka dan bagian dalamnya kosong.
-- tidak_dapat_dipastikan: tempat bagian itu tertutup, di luar bingkai, atau buram.
-Untuk setiap bagian, tulis apa yang tampak di tempat itu pada foto retur.
+Langkah 3 (tahap b). Cari setiap bagian dari langkah 2 di SETIAP foto barang retur, satu per satu. Tulis satu baris pencarian untuk setiap pasangan bagian dan foto retur: jika ada dua foto retur, setiap bagian punya dua baris. Pilih satu status untuk setiap baris:
+- terlihat: bagian itu tampak di foto retur ini, termasuk jika terlepas dari barangnya atau terletak terpisah (misalnya tergeletak di samping barang).
+- tempatnya_terlihat_kosong: tempat bagian itu seharusnya berada tampak jelas di foto retur ini dan kosong, dan bagian itu tidak tampak di tempat lain pada foto ini. Contoh netral: kotak aksesori terlihat terbuka dan bagian dalamnya kosong.
+- tidak_dapat_dipastikan: tempat bagian itu tertutup, terpotong, di luar bingkai, atau buram di foto ini.
+Untuk setiap baris, tulis apa yang tampak di tempat itu pada foto retur tersebut. Kesimpulan akhir setiap bagian dari semua foto retur dihitung sistem.
 Sebelum memilih tempatnya_terlihat_kosong, periksa dulu apakah bagian itu sebenarnya ada tetapi tampak lain karena sudut foto. Bagian yang sama bisa terlihat lebih pendek, lebih panjang, lebih kecil, miring, atau di posisi lain jika difoto dari arah berbeda. Tulis hasil pemeriksaan ini di cek_sudut.
 
 Langkah 4. Bandingkan jumlah barang secara terpisah: jumlah di foto awal dan jumlah di foto retur. Jika jumlah tidak bisa dihitung, isi jumlah_dapat_dihitung dengan false.
@@ -105,7 +106,8 @@ export const skemaPengamatanFoto = z.object({
         cek_sudut: teks(200),
       }),
     )
-    .max(12),
+    // Satu baris per pasangan bagian dan foto retur: 12 bagian x paling banyak 3 foto retur.
+    .max(36),
   jumlah: z
     .array(
       z.object({
@@ -233,26 +235,85 @@ export function susunPermintaanFoto(opsi: {
 const KATA_TERLARANG = /\bhilang\b|tidak dikembalikan/i;
 const kunciNama = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
-/** Hitung sama/berbeda/tidak_pasti dari pengamatan. Fungsi murni, juga dipakai uji. */
+/**
+ * Gabungan pencarian satu bagian di semua foto retur. Aturan (dihitung kode, bukan model):
+ * - sama ("ada"): bagian terlihat di salah satu foto retur, termasuk bila terlepas dari barangnya;
+ * - berbeda ("tidak ada"): tempatnya jelas kosong di minimal satu foto retur, bagian itu tidak terlihat di foto retur
+ *   mana pun, dan semua foto retur sudah dicari;
+ * - selain itu tidak_pasti ("belum pasti"), misalnya bagian atas terpotong di semua foto.
+ */
+export function gabungPencarian(
+  nama: string,
+  baris: PengamatanFoto["pencarian"],
+  buktiAwal: string | null,
+  buktiRetur?: readonly string[],
+): PerbandinganFoto {
+  const terlihat = baris.find((c) => c.status === "terlihat");
+  const kosong = baris.filter((c) => c.status === "tempatnya_terlihat_kosong");
+  const dicari = new Set(baris.map((c) => c.bukti_retur));
+  const belumDicari = (buktiRetur ?? []).filter((b) => !dicari.has(b));
+  const dasar = { jenis: "kelengkapan" as const, hal: nama, bukti_awal: buktiAwal };
+  if (terlihat) {
+    const lain = kosong.filter((c) => c.bukti_retur !== terlihat.bukti_retur).map((c) => c.bukti_retur);
+    return {
+      ...dasar,
+      hasil: "sama",
+      bukti_retur: terlihat.bukti_retur,
+      keterangan: `${nama} terlihat di foto retur ${terlihat.bukti_retur}. ${terlihat.yang_tampak}${lain.length ? ` Di ${[...new Set(lain)].join(", ")} tempatnya kosong, tetapi bagian itu terlihat di ${terlihat.bukti_retur}.` : ""}`,
+    };
+  }
+  // Foto yang terpotong atau tidak jelas tidak membatalkan foto lain yang jelas menunjukkan tempatnya kosong.
+  const ragu = baris.filter((c) => c.status === "tidak_dapat_dipastikan");
+  if (kosong.length && belumDicari.length === 0) {
+    const jelas = kosong.map((c) => `${c.bukti_retur} (${c.yang_tampak})`).join("; ");
+    const terpotong = ragu.map((c) => `${c.bukti_retur} (${c.yang_tampak})`).join("; ");
+    return {
+      ...dasar,
+      hasil: "berbeda",
+      bukti_retur: kosong[0].bukti_retur,
+      keterangan:
+        `${nama} tidak terlihat di foto retur mana pun. Foto yang jelas menunjukkan tempatnya kosong: ${jelas}.` +
+        (terpotong ? ` Foto yang terpotong atau tidak jelas: ${terpotong}; foto ini tidak membatalkan foto yang jelas.` : ""),
+    };
+  }
+  const pertama = baris[0];
+  return {
+    ...dasar,
+    hasil: "tidak_pasti",
+    bukti_retur: pertama?.bukti_retur ?? null,
+    keterangan: `${nama} tidak dapat dipastikan di foto retur.${pertama ? ` ${pertama.yang_tampak}` : ""}${belumDicari.length ? ` Belum dicari di ${belumDicari.join(", ")}.` : ""}`,
+  };
+}
+
+/** Status gabungan per bagian: "terlihat" bila terlihat di salah satu foto retur. Dipakai untuk aturan kondisi. */
+function statusGabungan(p: PengamatanFoto): Map<string, "terlihat" | "tidak_terlihat"> {
+  const peta = new Map<string, "terlihat" | "tidak_terlihat">();
+  for (const c of p.pencarian) {
+    const n = kunciNama(c.nama);
+    if (c.status === "terlihat") peta.set(n, "terlihat");
+    else if (!peta.has(n)) peta.set(n, "tidak_terlihat");
+  }
+  return peta;
+}
+
+/**
+ * Hitung sama/berbeda/tidak_pasti dari pengamatan. Fungsi murni, juga dipakai uji.
+ * opsi.buktiRetur: semua foto retur yang dikirim (untuk memastikan setiap foto retur sudah dicari).
+ */
 export function hitungPerbandingan(
   p: PengamatanFoto,
-  opsi: { kategori?: KategoriRetur; jumlahPesanan?: number } = {},
+  opsi: { kategori?: KategoriRetur; jumlahPesanan?: number; buktiRetur?: readonly string[] } = {},
 ): PerbandinganFoto[] {
   const awalPerNama = new Map(p.bagian_awal.map((b) => [kunciNama(b.nama), b.bukti_awal]));
   const hasil: PerbandinganFoto[] = [];
+  const perBagian = new Map<string, { nama: string; baris: PengamatanFoto["pencarian"] }>();
   for (const c of p.pencarian) {
-    const awal = awalPerNama.get(kunciNama(c.nama)) ?? null;
-    if (c.status === "terlihat") {
-      hasil.push({ jenis: "kelengkapan", hal: c.nama, hasil: "sama", bukti_awal: awal, bukti_retur: c.bukti_retur,
-        keterangan: `${c.nama} terlihat di foto retur. ${c.yang_tampak}` });
-    } else if (c.status === "tempatnya_terlihat_kosong") {
-      hasil.push({ jenis: "kelengkapan", hal: c.nama, hasil: "berbeda", bukti_awal: awal, bukti_retur: c.bukti_retur,
-        keterangan: `${c.nama} tidak terlihat di foto retur. Yang tampak di tempatnya: ${c.yang_tampak}` });
-    } else {
-      hasil.push({ jenis: "kelengkapan", hal: c.nama, hasil: "tidak_pasti", bukti_awal: awal, bukti_retur: c.bukti_retur,
-        keterangan: `${c.nama} tidak dapat dipastikan di foto retur. ${c.yang_tampak}` });
-    }
+    const n = kunciNama(c.nama);
+    const g = perBagian.get(n) ?? { nama: c.nama, baris: [] };
+    g.baris.push(c);
+    perBagian.set(n, g);
   }
+  for (const [n, g] of perBagian) hasil.push(gabungPencarian(g.nama, g.baris, awalPerNama.get(n) ?? null, opsi.buktiRetur));
   for (const j of p.jumlah) {
     if (j.bukti_retur === TANPA_FOTO_RETUR) continue; // hanya dipakai untuk perbandingan dengan pesanan
     const pasti = j.jumlah_dapat_dihitung;
@@ -307,97 +368,115 @@ function kataKhas(nama: string): string[] {
     .filter((k) => k.length >= 4 && !KATA_UMUM.has(k));
 }
 
-export type HasilValidasiFoto = { ok: true; data: HasilFoto } | { ok: false; galat: string[] };
+export type HasilValidasiFoto =
+  | { ok: true; data: HasilFoto; dipotong: string[] }
+  | { ok: false; galat: string[]; kode: GalatBerkode[] };
 
 /**
- * Validasi keluaran model: bentuk (Zod), nomor bukti hanya dari foto yang dikirim dengan jenis yang benar,
- * setiap foto dibaca tepat satu kali, setiap bagian awal dicari tepat satu kali, kondisi hanya untuk
- * bagian yang terlihat, "terkait" hanya id syarat atau "klaim", dan tanpa kata terlarang.
+ * Validasi keluaran model: teks yang terlalu panjang dipotong dulu (tidak membuat jawaban ditolak), lalu bentuk (Zod),
+ * nomor bukti hanya dari foto yang dikirim dengan jenis yang benar, setiap foto dibaca tepat satu kali, setiap bagian
+ * awal dicari minimal di satu foto retur (satu baris per pasangan bagian dan foto retur), kondisi hanya untuk bagian
+ * yang terlihat, "terkait" hanya id syarat atau "klaim", dan tanpa kata terlarang.
+ * Galat dikembalikan dua bentuk: pesan untuk perbaikan oleh model, dan kode + nama bagian untuk langkah agen.
  */
 export function validasiHasilFoto(
   jawaban: Pick<JawabanModel, "teks">,
   opsi: { kategori: KategoriRetur; foto: Pick<FotoMasukan, "nomor" | "jenis">[]; jumlahPesanan?: number },
 ): HasilValidasiFoto {
+  const k = new KumpulanGalat();
+  const gagal = () => ({ ok: false as const, galat: k.pesan(), kode: k.kode() });
   let mentah: unknown;
   try {
     mentah = JSON.parse(jawaban.teks ?? "");
   } catch {
-    return { ok: false, galat: ["Jawaban bukan JSON yang sah."] };
+    k.tambah("json_tidak_sah", "Jawaban bukan JSON yang sah.");
+    return gagal();
   }
-  const p = skemaPengamatanFoto.safeParse(mentah);
+  const { nilai, dipotong } = potongTeksPanjang(mentah, skemaPengamatanFoto);
+  const p = skemaPengamatanFoto.safeParse(nilai);
   if (!p.success) {
-    return { ok: false, galat: p.error.issues.slice(0, 8).map((i) => `${i.path.join(".")}: ${i.message}`) };
+    galatZod(p.error.issues, k);
+    return gagal();
   }
   const d = p.data;
-  const galat: string[] = [];
   const jenisPer = new Map(opsi.foto.map((f) => [`B${f.nomor}`, f.jenis]));
-  const cekBukti = (b: string, boleh: ReadonlySet<JenisFoto> | null, peran: string) => {
+  const cekBukti = (b: string, boleh: ReadonlySet<JenisFoto> | null, peran: "awal" | "retur" | null) => {
     const j = jenisPer.get(b);
-    if (!j) galat.push(`${b} tidak ada di foto yang dikirim.`);
-    else if (boleh && !boleh.has(j)) galat.push(`${b} bukan ${peran}.`);
+    if (!j) k.tambah("bukti_tidak_ada", `${b} tidak ada di foto yang dikirim.`, b);
+    else if (boleh && !boleh.has(j)) k.tambah(`bukan_foto_${peran}`, `${b} bukan foto ${peran}.`, b);
   };
 
   const dibaca = new Map<string, number>();
   for (const f of d.foto) {
-    cekBukti(f.bukti, null, "");
+    cekBukti(f.bukti, null, null);
     dibaca.set(f.bukti, (dibaca.get(f.bukti) ?? 0) + 1);
   }
   for (const b of jenisPer.keys()) {
     const n = dibaca.get(b) ?? 0;
-    if (n !== 1) galat.push(`${b} harus dibaca tepat satu kali (sekarang ${n}).`);
+    if (n !== 1) k.tambah("foto_tidak_dibaca_sekali", `${b} harus dibaca tepat satu kali (sekarang ${n}).`, b);
   }
 
   const namaAwal = new Map<string, number>();
   for (const b of d.bagian_awal) {
-    cekBukti(b.bukti_awal, JENIS_AWAL, "foto awal");
+    cekBukti(b.bukti_awal, JENIS_AWAL, "awal");
     namaAwal.set(kunciNama(b.nama), (namaAwal.get(kunciNama(b.nama)) ?? 0) + 1);
   }
-  for (const [n, k] of namaAwal) if (k > 1) galat.push(`Bagian "${n}" didaftarkan lebih dari satu kali.`);
+  for (const [n, jml] of namaAwal) if (jml > 1) k.tambah("bagian_ganda", `Bagian "${n}" didaftarkan lebih dari satu kali.`, n);
 
-  const statusCari = new Map<string, string>();
+  const pasangan = new Set<string>();
+  const dicari = new Set<string>();
   for (const c of d.pencarian) {
-    cekBukti(c.bukti_retur, JENIS_RETUR, "foto retur");
+    cekBukti(c.bukti_retur, JENIS_RETUR, "retur");
     const n = kunciNama(c.nama);
-    if (!namaAwal.has(n)) galat.push(`Bagian "${c.nama}" dicari tetapi tidak ada di bagian_awal.`);
-    if (statusCari.has(n)) galat.push(`Bagian "${c.nama}" dicari lebih dari satu kali.`);
-    statusCari.set(n, c.status);
+    if (!namaAwal.has(n)) k.tambah("pencarian_tanpa_bagian", `Bagian "${c.nama}" dicari tetapi tidak ada di bagian_awal.`, c.nama);
+    const kunci = `${n}|${c.bukti_retur}`;
+    if (pasangan.has(kunci)) k.tambah("pencarian_ganda", `Bagian "${c.nama}" dicari lebih dari satu kali di ${c.bukti_retur}.`, `${c.nama} ${c.bukti_retur}`);
+    pasangan.add(kunci);
+    dicari.add(n);
   }
-  for (const n of namaAwal.keys()) if (!statusCari.has(n)) galat.push(`Bagian "${n}" belum dicari di foto retur.`);
+  for (const n of namaAwal.keys()) if (!dicari.has(n)) k.tambah("bagian_belum_dicari", `Bagian "${n}" belum dicari di foto retur.`, n);
 
-  const adaRetur = opsi.foto.some((f) => JENIS_RETUR.has(f.jenis));
+  const fotoRetur = opsi.foto.filter((f) => JENIS_RETUR.has(f.jenis)).map((f) => `B${f.nomor}`);
   for (const j of d.jumlah) {
-    cekBukti(j.bukti_awal, JENIS_AWAL, "foto awal");
+    cekBukti(j.bukti_awal, JENIS_AWAL, "awal");
     if (j.bukti_retur === TANPA_FOTO_RETUR) {
-      if (adaRetur) galat.push(`Jumlah "${j.barang}" tidak menyebut foto retur padahal ada foto retur.`);
-    } else cekBukti(j.bukti_retur, JENIS_RETUR, "foto retur");
+      if (fotoRetur.length) k.tambah("jumlah_tanpa_retur", `Jumlah "${j.barang}" tidak menyebut foto retur padahal ada foto retur.`, j.barang);
+    } else cekBukti(j.bukti_retur, JENIS_RETUR, "retur");
   }
-  // Bagian yang tidak terlihat tidak boleh dicatat lagi sebagai perubahan kondisi,
+  // Bagian yang tidak terlihat di foto retur mana pun tidak boleh dicatat sebagai perubahan kondisi,
   // baik di barisnya sendiri maupun lewat keterangan bagian lain.
-  const tidakTerlihat = d.pencarian.filter((c) => c.status !== "terlihat");
-  for (const k of d.kondisi) {
-    cekBukti(k.bukti_retur, JENIS_RETUR, "foto retur");
-    if (statusCari.get(kunciNama(k.bagian)) !== "terlihat") {
-      galat.push(`Kondisi "${k.bagian}" ditulis padahal bagian itu tidak berstatus terlihat.`);
+  const gabungan = statusGabungan(d);
+  const tidakTerlihat = [...new Map(d.pencarian.filter((c) => gabungan.get(kunciNama(c.nama)) !== "terlihat").map((c) => [kunciNama(c.nama), c])).values()];
+  for (const kon of d.kondisi) {
+    cekBukti(kon.bukti_retur, JENIS_RETUR, "retur");
+    if (gabungan.get(kunciNama(kon.bagian)) !== "terlihat") {
+      k.tambah("kondisi_tidak_terlihat", `Kondisi "${kon.bagian}" ditulis padahal bagian itu tidak berstatus terlihat.`, kon.bagian);
       continue;
     }
-    if (k.status !== "terlihat_berubah") continue;
-    const kataSendiri = new Set(kataKhas(k.bagian));
-    const teksKondisi = kunciNama(`${k.keterangan}`);
+    if (kon.status !== "terlihat_berubah") continue;
+    const kataSendiri = new Set(kataKhas(kon.bagian));
+    const teksKondisi = kunciNama(`${kon.keterangan}`);
     for (const c of tidakTerlihat) {
       const kata = kataKhas(c.nama).filter((w) => !kataSendiri.has(w));
       if (kata.some((w) => new RegExp(`\\b${w}\\b`).test(teksKondisi))) {
-        galat.push(`Kondisi "${k.bagian}" dicatat berubah karena "${c.nama}", padahal "${c.nama}" tidak berstatus terlihat.`);
+        k.tambah("kondisi_karena_tak_terlihat", `Kondisi "${kon.bagian}" dicatat berubah karena "${c.nama}", padahal "${c.nama}" tidak berstatus terlihat.`, kon.bagian);
       }
     }
   }
 
   const idSyarat = new Set<string>([...ATURAN_SHOPEE[opsi.kategori].syarat.map((s) => s.id), "klaim"]);
   for (const t of d.foto_tambahan) {
-    if (!idSyarat.has(t.terkait)) galat.push(`Foto tambahan "${t.permintaan}" tidak terkait syarat atau klaim.`);
+    if (!idSyarat.has(t.terkait)) k.tambah("terkait_tidak_sah", `Foto tambahan "${t.permintaan}" tidak terkait syarat atau klaim.`, t.terkait);
   }
-  if (KATA_TERLARANG.test(JSON.stringify(d))) galat.push('Memakai kata "hilang" atau "tidak dikembalikan".');
+  if (KATA_TERLARANG.test(JSON.stringify(d))) k.tambah("kata_terlarang", `Memakai kata "hilang" atau "tidak dikembalikan".`);
 
-  return galat.length
-    ? { ok: false, galat: [...new Set(galat)] }
-    : { ok: true, data: { pengamatan: d, perbandingan: hitungPerbandingan(d, { kategori: opsi.kategori, jumlahPesanan: opsi.jumlahPesanan }) } };
+  if (k.ada) return gagal();
+  return {
+    ok: true,
+    data: {
+      pengamatan: d,
+      perbandingan: hitungPerbandingan(d, { kategori: opsi.kategori, jumlahPesanan: opsi.jumlahPesanan, buktiRetur: fotoRetur }),
+    },
+    dipotong,
+  };
 }

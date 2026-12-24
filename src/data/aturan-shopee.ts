@@ -10,6 +10,10 @@ export const SUMBER_ATURAN = {
   url: "https://seller.shopee.co.id/edu/article/24725",
   tanggal: "2026-08-10",
   tanggalTeks: "10 Agustus 2026",
+  /** Tabel sumber dicek ulang pemilik proyek: sel bukti "tidak lengkap" dan "berbeda/sudah dipakai" digabung,
+   *  jadi syaratnya sama dan tidak ada tanda "perlu dicek ulang". */
+  dicekPada: "2026-12-24",
+  dicekPadaTeks: "24 Desember 2026",
 } as const;
 
 /** Versi aturan yang disimpan pada setiap kasus (kolom aturan_versi). */
@@ -30,8 +34,6 @@ export interface AturanKategori {
   kategori: KategoriRetur;
   judul: string;
   syarat: AturanSyarat[];
-  /** Kategori yang ditandai "perlu dicek ulang". */
-  perluDicekUlang: boolean;
 }
 
 const SYARAT_FOTO_RETUR: AturanSyarat[] = [
@@ -45,13 +47,11 @@ export const ATURAN_SHOPEE: Record<KategoriRetur, AturanKategori> = {
     kategori: "tidak-lengkap",
     judul: "Barang retur tidak lengkap",
     syarat: SYARAT_FOTO_RETUR,
-    perluDicekUlang: false,
   },
   "berbeda-dipakai": {
     kategori: "berbeda-dipakai",
     judul: "Barang retur berbeda atau sudah dipakai",
     syarat: SYARAT_FOTO_RETUR,
-    perluDicekUlang: true,
   },
   "jumlah-dana-salah": {
     kategori: "jumlah-dana-salah",
@@ -65,7 +65,6 @@ export const ATURAN_SHOPEE: Record<KategoriRetur, AturanKategori> = {
       },
       { id: "penjelasan", nama: "Penjelasan ketidaksesuaian", buktiPaketRetur: false },
     ],
-    perluDicekUlang: false,
   },
 };
 
@@ -98,9 +97,6 @@ export const PEDOMAN_ARAH: Record<KategoriRetur, PedomanArah> = {
 
 export const PEDOMAN_BELUM_PASTI = "Foto belum cukup untuk menilai alasan banding.";
 
-/** Penjelasan untuk tanda "perlu dicek ulang". */
-export const CATATAN_PERLU_DICEK_ULANG =
-  "Periksa kembali halaman sumber sebelum mengajukan banding.";
 
 export const CATATAN_FOTO_PACKING =
   "Foto packing adalah bukti pendukung, bukan syarat resmi pada daftar ini.";

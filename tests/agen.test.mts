@@ -162,13 +162,18 @@ function klienStandar(o: { foto?: unknown[]; nilai?: unknown[]; ubahAgen?: Gilir
   return { klien, permintaan };
 }
 
-function portTiruan(klien: KlienModel, o: { kuotaHabis?: Set<string>; cadangan?: string; maks?: number } = {}) {
+/** cadangan: model cadangan yang dianggap sudah disetujui (disuntikkan langsung). cadanganEnv: hanya isi variabel lingkungan. */
+function portTiruan(klien: KlienModel, o: { kuotaHabis?: Set<string>; cadangan?: string; cadanganEnv?: string; maks?: number } = {}) {
   const panggilan: CatatanPanggilan[] = [];
   const pesan: string[] = [];
   const langkah: { id: string; alat: string; status: string; hasil?: string }[] = [];
   const rencana: { revisi: boolean; alat: string[] }[] = [];
   const jatahDipakai: string[] = [];
-  const cfg = { ...konfigurasiDariEnv({ GEMINI_MODEL_AGEN: "agen-tiruan", GEMINI_MODEL_FOTO: "foto-tiruan", GEMINI_MODEL_FOTO_CADANGAN: o.cadangan }), maksPanggilan: o.maks ?? 6 };
+  const cfg = {
+    ...konfigurasiDariEnv({ GEMINI_MODEL_AGEN: "agen-tiruan", GEMINI_MODEL_FOTO: "foto-tiruan", GEMINI_MODEL_FOTO_CADANGAN: o.cadanganEnv }),
+    maksPanggilan: o.maks ?? 6,
+    ...(o.cadangan ? { modelFotoCadangan: o.cadangan } : {}),
+  };
   const port: PortAgen = {
     klien,
     konfigurasi: cfg,
