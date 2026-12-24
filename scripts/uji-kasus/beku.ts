@@ -14,7 +14,7 @@ import { ATURAN_SHOPEE, ATURAN_VERSI } from "../../src/data/aturan-shopee";
 import { INSTRUKSI_PEMBELA, INSTRUKSI_PENGUJI } from "../../src/lib/agen/argumen";
 import { batasHarian, batasMenit, batasPemeriksaanDariEnv, konfigurasiDariEnv, MODEL_FOTO_CADANGAN_DISETUJUI } from "../../src/lib/agen/konfigurasi";
 import { INSTRUKSI_KOORDINATOR } from "../../src/lib/agen/koordinator";
-import { INSTRUKSI_PEMBACA_FOTO, skemaJsonPengamatanFoto } from "../../src/lib/agen/periksa-foto";
+import { INSTRUKSI_BACA_FOTO_SAJA, INSTRUKSI_PEMBACA_FOTO, skemaJsonBacaFoto, skemaJsonPengamatanFoto } from "../../src/lib/agen/periksa-foto";
 import { ANGGARAN_BAWAAN, MAKS_FORMAT_BERUNTUN, SYARAT_MULAI_UJI_ULANG, TERBURUK_PER_PEMERIKSAAN } from "./putaran";
 
 export const JUDUL_VERSI_AKHIR = "Uji 10 kasus Sanggah, versi akhir";
@@ -29,14 +29,34 @@ export const KASUS_UJI_ULANG = ["K04", "K10"] as const;
 /** Batas permintaan uji ulang (disepakati pemilik): 3 hydrogen, 4 gemini-3.6-flash, 14 flash-lite. */
 export const ANGGARAN_UJI_ULANG = { foto: 3, cadangan: 4, agen: 14 } as const;
 
+/**
+ * Uji ulang kedua setelah perbaikan tahap 7H: K10, K04, lalu K01. Model foto utama dianggap kuotanya habis
+ * (AI_BATAS_HARIAN hydrogen = pemakaian hari ini), jadi gemini-3.6-flash langsung dipakai: maks 8 permintaan, ditambah
+ * maks 20 flash-lite dan nol hydrogen (disepakati pemilik).
+ */
+export const JUDUL_UJI_ULANG_KEDUA = "Uji ulang kedua setelah perbaikan (K10, K04, dan K01)";
+export const BERKAS_BEKU_ULANG_KEDUA = "uji-ai/2026-12-24_uji-ulang-kedua-setelah-perbaikan_beku.md";
+export const FOLDER_HASIL_ULANG_KEDUA = "uji-ai/2026-12-24_uji-ulang-kedua-setelah-perbaikan_hasil";
+export const KASUS_UJI_ULANG_KEDUA = ["K10", "K04", "K01"] as const;
+export const ANGGARAN_UJI_ULANG_KEDUA = { foto: 0, cadangan: 8, agen: 20 } as const;
+
 /** Bagian yang berbeda antara putaran versi akhir dan uji ulang. */
 export interface VarianBeku {
   judul: string;
   anggaran: Readonly<{ foto: number; cadangan: number; agen: number }>;
   kasus?: readonly string[];
+  /** Catatan tambahan yang ikut dibekukan (misalnya model foto utama dianggap kuotanya habis). */
+  catatan?: string;
 }
 export const VARIAN_AKHIR: VarianBeku = { judul: JUDUL_VERSI_AKHIR, anggaran: ANGGARAN_BAWAAN };
 export const VARIAN_ULANG: VarianBeku = { judul: JUDUL_UJI_ULANG, anggaran: ANGGARAN_UJI_ULANG, kasus: KASUS_UJI_ULANG };
+export const VARIAN_ULANG_KEDUA: VarianBeku = {
+  judul: JUDUL_UJI_ULANG_KEDUA,
+  anggaran: ANGGARAN_UJI_ULANG_KEDUA,
+  kasus: KASUS_UJI_ULANG_KEDUA,
+  catatan:
+    "Model foto utama dianggap kuotanya habis: server dan skrip dijalankan dengan AI_BATAS_HARIAN yang mengisi batas hydrogen sama dengan pemakaian hari ini, sehingga gemini-3.6-flash langsung dipakai tanpa mencoba hydrogen.",
+};
 
 /** Sumber yang ikut dibekukan: semua berkas agen, aturan, dan bagian server yang menjalankan pemeriksaan. */
 export function berkasSumberBeku(akar = "."): string[] {
@@ -77,7 +97,12 @@ export function konfigurasiBeku(env: Record<string, string | undefined>, varian:
     kunciGeminiAda: !!env.GEMINI_API_KEY,
     anggaranPutaran: varian.anggaran,
     ...(varian.kasus
-      ? { kasus: varian.kasus, syaratMulaiPemeriksaan: SYARAT_MULAI_UJI_ULANG, batasKerasLewat: "AI_BATAS_HARIAN (kuota harian server)" }
+      ? {
+          kasus: varian.kasus,
+          syaratMulaiPemeriksaan: SYARAT_MULAI_UJI_ULANG,
+          batasKerasLewat: "AI_BATAS_HARIAN (kuota harian server)",
+          ...(varian.catatan ? { catatan: varian.catatan } : {}),
+        }
       : { terburukPerPemeriksaan: TERBURUK_PER_PEMERIKSAAN }),
     maksFormatBeruntun: MAKS_FORMAT_BERUNTUN,
     ulangTeknisPerKasus: 1,
@@ -118,6 +143,25 @@ export function bahanBekuAkhir(env: Record<string, string | undefined>, berkasKa
     JSON.stringify(skemaJsonPengamatanFoto(), null, 2),
     "```",
     "",
+    ...(varian === VARIAN_ULANG_KEDUA
+      ? [
+          "## Instruksi pembaca foto tanpa foto pembanding (permintaan kecil)",
+          "```",
+          INSTRUKSI_BACA_FOTO_SAJA,
+          "```",
+          "",
+          "## Skema kecil pembaca foto (bacaan saja; contoh nomor B1 packing, B2 label resi)",
+          "```json",
+          JSON.stringify(skemaJsonBacaFoto("bacaan", { semua: ["B1", "B2"], awal: ["B1", "B2"], packing: ["B1"], retur: [] }), null, 2),
+          "```",
+          "",
+          "## Contoh enum nomor bukti pada skema lengkap (B1 packing, B2 dan B3 foto retur)",
+          "```json",
+          JSON.stringify(skemaJsonPengamatanFoto({ semua: ["B1", "B2", "B3"], awal: ["B1"], packing: ["B1"], retur: ["B2", "B3"] }), null, 2),
+          "```",
+          "",
+        ]
+      : []),
     "## Instruksi Pembela",
     "```",
     INSTRUKSI_PEMBELA,

@@ -1,4 +1,4 @@
-import type { JenisFoto } from "@/lib/types";
+import type { JenisFoto, KategoriRetur } from "@/lib/types";
 
 /**
  * Status baca foto pada satu pemeriksaan AI (fungsi murni, aman untuk klien dan pengujian).
@@ -48,15 +48,68 @@ export function nomorBelumDibaca(foto: FotoBaca[]): number[] {
 const daftarB = (n: number[]) => n.map((x) => `B${x}`).join(", ");
 
 /**
+ * Kelompok foto untuk perbandingan (tahap 7H). Perbandingan barang butuh foto packing (barang sebelum dikirim) DAN foto
+ * barang retur (barang sesudah dikembalikan). Foto label resi tidak memperlihatkan barang, jadi tidak menggantikan foto
+ * packing untuk perbandingan.
+ * - banding: ada foto packing dan foto barang retur; pembaca foto membandingkan keduanya.
+ * - tanpa_retur, tanpa_packing, tanpa_keduanya: pembaca foto hanya membaca setiap foto (permintaan dan skema kecil).
+ */
+export type ModeBaca = "banding" | "tanpa_retur" | "tanpa_packing" | "tanpa_keduanya";
+
+export function modeBaca(jenis: Iterable<JenisFoto>): ModeBaca {
+  const ada = new Set(jenis);
+  const packing = ada.has("packing");
+  const retur = [...ada].some((j) => JENIS_FOTO_RETUR.has(j));
+  return packing && retur ? "banding" : packing ? "tanpa_retur" : retur ? "tanpa_packing" : "tanpa_keduanya";
+}
+
+/**
+ * Kategori yang arahnya dihitung dari perbandingan foto packing dengan foto barang retur. Kategori jumlah barang atau
+ * dana salah membandingkan jumlah di foto packing dengan pesanan, jadi tidak membutuhkan foto barang retur.
+ */
+export function perluFotoRetur(kategori: KategoriRetur): boolean {
+  return kategori !== "jumlah-dana-salah";
+}
+
+/** Foto yang belum ada dan dibutuhkan kategori ini untuk menghitung arah. Dipakai pemberitahuan sebelum Periksa bukti. */
+export function fotoPembandingKurang(kategori: KategoriRetur, jenis: Iterable<JenisFoto>): { packing: boolean; retur: boolean } {
+  const ada = [...jenis];
+  return {
+    packing: !ada.includes("packing"),
+    retur: perluFotoRetur(kategori) && !ada.some((j) => JENIS_FOTO_RETUR.has(j)),
+  };
+}
+
+/**
+ * Kalimat alasan (disusun kode) bila foto pembanding yang dibutuhkan kategori ini belum ada, sehingga arah temuan dihitung
+ * "belum pasti". NULL bila foto pembanding lengkap untuk kategori ini.
+ */
+export function kalimatTanpaPembanding(kategori: KategoriRetur, jenis: Iterable<JenisFoto>): string | null {
+  const k = fotoPembandingKurang(kategori, jenis);
+  if (k.packing && k.retur) {
+    return "Belum ada foto packing dan foto barang retur, jadi barang sebelum dikirim dan sesudah dikembalikan belum bisa dibandingkan. Arah temuan dihitung belum pasti. Unggah kedua foto itu lalu periksa ulang.";
+  }
+  if (k.retur) {
+    return "Belum ada foto barang retur untuk dibandingkan dengan foto packing, jadi arah temuan dihitung belum pasti. Unggah foto barang retur saat paket retur diterima, lalu periksa ulang.";
+  }
+  if (k.packing) {
+    return kategori === "jumlah-dana-salah"
+      ? "Belum ada foto packing untuk menghitung jumlah barang saat dikemas, jadi arah temuan dihitung belum pasti. Unggah foto packing lalu periksa ulang."
+      : "Belum ada foto packing sebagai pembanding foto barang retur, jadi arah temuan dihitung belum pasti. Unggah foto packing lalu periksa ulang.";
+  }
+  return null;
+}
+
+/**
  * Alasan perbandingan foto kosong, disusun kode dari status baca. Dipakai di langkah agen, tampilan,
  * dan masukan Pembela/Penguji.
  */
 export function alasanTanpaPerbandingan(foto: FotoBaca[]): string {
-  const awal = foto.filter((f) => JENIS_FOTO_AWAL.has(f.jenis));
+  const awal = foto.filter((f) => f.jenis === "packing");
   const retur = foto.filter((f) => JENIS_FOTO_RETUR.has(f.jenis));
-  if (awal.length === 0 && retur.length === 0) return "Belum ada foto awal (packing atau label resi) dan foto barang retur.";
-  if (awal.length === 0) return "Belum ada foto awal (packing atau label resi) sebagai pembanding foto retur.";
-  if (retur.length === 0) return "Belum ada foto barang retur untuk dibandingkan dengan foto awal.";
+  if (awal.length === 0 && retur.length === 0) return "Belum ada foto packing dan foto barang retur untuk dibandingkan.";
+  if (awal.length === 0) return "Belum ada foto awal (foto packing) sebagai pembanding foto barang retur.";
+  if (retur.length === 0) return "Belum ada foto barang retur untuk dibandingkan dengan foto packing.";
   const alasan: string[] = [];
   const cek = (kelompok: FotoBaca[], nama: string) => {
     const bisa = kelompok.filter((f) => f.kualitas === "jelas" || f.kualitas === "kurang_jelas");
@@ -75,8 +128,8 @@ export function alasanTanpaPerbandingan(foto: FotoBaca[]): string {
   return alasan.join(" ");
 }
 
-/** Ada foto awal dan foto retur yang terbaca (jelas atau kurang jelas), jadi perbandingan wajib dicoba. */
+/** Ada foto packing dan foto retur yang terbaca (jelas atau kurang jelas), jadi perbandingan wajib dicoba. */
 export function perbandinganWajib(foto: FotoBaca[]): boolean {
   const terbaca = (f: FotoBaca) => f.kualitas === "jelas" || f.kualitas === "kurang_jelas";
-  return foto.some((f) => JENIS_FOTO_AWAL.has(f.jenis) && terbaca(f)) && foto.some((f) => JENIS_FOTO_RETUR.has(f.jenis) && terbaca(f));
+  return foto.some((f) => f.jenis === "packing" && terbaca(f)) && foto.some((f) => JENIS_FOTO_RETUR.has(f.jenis) && terbaca(f));
 }

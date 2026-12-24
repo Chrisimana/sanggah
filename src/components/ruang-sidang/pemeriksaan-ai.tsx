@@ -6,7 +6,9 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   alasanTanpaPerbandingan,
+  fotoPembandingKurang,
   gabungFotoBaca,
+  kalimatTanpaPembanding,
   LABEL_STATUS_BACA,
   nomorBelumDibaca,
   statusBaca,
@@ -28,6 +30,7 @@ import {
   pesanGagalAi,
   pesanGagalArgumen,
   TEKS_FOTO_TERKUNCI,
+  teksFotoPembandingKurang,
   TEKS_PERSETUJUAN_AI,
   TEKS_LANJUTAN_TERPAKAI,
   TEKS_LANJUTAN_ARGUMEN_TERPAKAI,
@@ -50,6 +53,12 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
   const [kuotaHabis, setKuotaHabis] = useState(false);
   const jumlahFoto = kasus.bukti.filter((b) => b.url).length;
   const bisa = jumlahFoto > 0 && setuju && !sedang;
+  // Foto pembanding yang dibutuhkan kategori ini belum ada: seller diberi tahu, tetapi tetap boleh melanjutkan.
+  const teksKurang = teksFotoPembandingKurang(
+    fotoPembandingKurang(kasus.kategori, kasus.bukti.filter((b) => b.url).map((b) => b.jenis)),
+    kasus.kategori,
+    kasus.batasPeriksaHarian,
+  );
 
   async function periksa() {
     setSedang(true);
@@ -107,7 +116,17 @@ export function KontrolPeriksa({ kasus, ulang }: { kasus: Kasus; ulang?: boolean
           {TEKS_FOTO_TERKUNCI}
         </p>
       )}
-      <Button className="mt-3" disabled={!bisa} onClick={periksa} aria-describedby={`${idSetuju}-ket`}>
+      {jumlahFoto > 0 && teksKurang && (
+        <p id={`${idSetuju}-kurang`} role="note" data-foto-pembanding-kurang className="mt-2 max-w-[var(--container-baca)] border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
+          {teksKurang}
+        </p>
+      )}
+      <Button
+        className="mt-3"
+        disabled={!bisa}
+        onClick={periksa}
+        aria-describedby={jumlahFoto > 0 && teksKurang ? `${idSetuju}-kurang ${idSetuju}-ket` : `${idSetuju}-ket`}
+      >
         {sedang ? "Memulai…" : "Periksa bukti"}
       </Button>
       <p id={`${idSetuju}-ket`} className="mt-2 text-kecil text-tinta-lembut">
@@ -347,6 +366,8 @@ export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Buk
         p.identitas ?? null,
       )
     : null;
+  // Foto pembanding belum lengkap (dihitung dari foto yang dibaca pada pemeriksaan ini, sama dengan alasan).
+  const tanpaPembanding = kalimatTanpaPembanding(kategori, foto.filter((f) => f.kualitas !== null).map((f) => f.jenis));
   return (
     <>
       {belum.length > 0 && (
@@ -361,10 +382,16 @@ export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Buk
         <section aria-labelledby="judul-arah">
           <h3 id="judul-arah" className="text-sedang">Arah temuan</h3>
           <p className="mt-1 font-bold">{LABEL_ARAH_TEMUAN[p.arah]}</p>
-          <p className="mt-1 text-kecil text-tinta-lembut">
-            Dihitung sistem dari {p.identitas ? "identitas barang dan perbandingan foto" : "perbandingan foto"} di bawah,
-            terhadap alasan banding Anda.
-          </p>
+          {tanpaPembanding ? (
+            <p role="note" data-tanpa-pembanding className="mt-1 max-w-[var(--container-baca)] text-kecil">
+              {tanpaPembanding}
+            </p>
+          ) : (
+            <p className="mt-1 text-kecil text-tinta-lembut">
+              Dihitung sistem dari {p.identitas ? "identitas barang dan perbandingan foto" : "perbandingan foto"} di bawah,
+              terhadap alasan banding Anda.
+            </p>
+          )}
           {catatanKlaim && (
             <p role="note" data-catatan-klaim className="mt-2 max-w-[var(--container-baca)] border-l-4 border-perlu bg-perlu-muda px-3 py-2 text-kecil">
               {catatanKlaim}

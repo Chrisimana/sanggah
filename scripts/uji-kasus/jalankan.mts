@@ -17,6 +17,11 @@
  *       seizin pemilik. Berhenti bila sha256 berkas kasus atau sha256 beku berbeda (diperiksa lagi sebelum setiap kasus).
  *       Bisa dilanjutkan: kasus yang sudah selesai dilewati.
  *
+ *   --uji-ulang-kedua (bersama --bekukan, --tiruan, --browser-tiruan, atau --asli)
+ *       "Uji ulang kedua setelah perbaikan" (7H): K10, K04, lalu K01; anggaran 0 hydrogen, 8 gemini-3.6-flash, 20
+ *       flash-lite. Model foto utama dianggap kuotanya habis: jalankan server dan skrip dengan AI_BATAS_HARIAN berisi
+ *       hydrogen = pemakaian hari ini, dan model lain = pemakaian hari ini + anggaran.
+ *
  *   --uji-ulang (bersama --bekukan, --tiruan, --browser-tiruan, atau --asli)
  *       "Uji ulang setelah perbaikan": hanya K04 lalu K10, anggaran bawaan 3 hydrogen, 4 gemini-3.6-flash, dan 14
  *       flash-lite, berkas beku dan folder hasil sendiri (terpisah dari putaran versi akhir). Batas keras per model
@@ -34,11 +39,14 @@ import {
   bahanBekuAkhir,
   BERKAS_BEKU_AKHIR,
   BERKAS_BEKU_ULANG,
+  BERKAS_BEKU_ULANG_KEDUA,
   FOLDER_HASIL_AKHIR,
   FOLDER_HASIL_ULANG,
+  FOLDER_HASIL_ULANG_KEDUA,
   hashBekuAkhir,
   VARIAN_AKHIR,
   VARIAN_ULANG,
+  VARIAN_ULANG_KEDUA,
 } from "./beku";
 import { laporanMarkdown, ringkas } from "./laporan";
 import { laporanVersiAkhir } from "./laporan-akhir";
@@ -67,13 +75,20 @@ const { values: a } = parseArgs({
     agen: { type: "string" },
     tampil: { type: "boolean" },
     "uji-ulang": { type: "boolean" },
+    "uji-ulang-kedua": { type: "boolean" },
   },
 });
-const ujiUlang = !!a["uji-ulang"];
-const varian = ujiUlang ? VARIAN_ULANG : VARIAN_AKHIR;
-const BERKAS_BEKU = ujiUlang ? BERKAS_BEKU_ULANG : BERKAS_BEKU_AKHIR;
-const FOLDER_HASIL = ujiUlang ? FOLDER_HASIL_ULANG : FOLDER_HASIL_AKHIR;
-const awalanTiruan = ujiUlang ? "uji-ai/2026-12-24_uji-ulang-setelah-perbaikan" : "uji-ai/2026-12-24_versi-akhir";
+const ujiUlangKedua = !!a["uji-ulang-kedua"];
+const ujiUlang = !!a["uji-ulang"] || ujiUlangKedua;
+if (a["uji-ulang"] && ujiUlangKedua) throw new Error("Pilih salah satu: --uji-ulang atau --uji-ulang-kedua.");
+const varian = ujiUlangKedua ? VARIAN_ULANG_KEDUA : ujiUlang ? VARIAN_ULANG : VARIAN_AKHIR;
+const BERKAS_BEKU = ujiUlangKedua ? BERKAS_BEKU_ULANG_KEDUA : ujiUlang ? BERKAS_BEKU_ULANG : BERKAS_BEKU_AKHIR;
+const FOLDER_HASIL = ujiUlangKedua ? FOLDER_HASIL_ULANG_KEDUA : ujiUlang ? FOLDER_HASIL_ULANG : FOLDER_HASIL_AKHIR;
+const awalanTiruan = ujiUlangKedua
+  ? "uji-ai/2026-12-24_uji-ulang-kedua-setelah-perbaikan"
+  : ujiUlang
+    ? "uji-ai/2026-12-24_uji-ulang-setelah-perbaikan"
+    : "uji-ai/2026-12-24_versi-akhir";
 
 const cekPenuh = muatKasusUji(a.berkas!);
 // Uji ulang: hanya kasus yang disepakati, dengan urutan itu.

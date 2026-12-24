@@ -339,12 +339,28 @@ export function celahTidakSah(celah: string, isiArgumen: string): string | null 
 
 const SEBUT_KLAIM = /klaim (seller|penjual|anda)|klaim_seller/i;
 
+/**
+ * Skema Google dengan isian nomor bukti dibatasi ke nomor bukti kasus ini (enum pendek, tanpa batas lain agar skema
+ * tetap sederhana). Tanpa nomor: skema dasar.
+ */
+function denganEnumBukti<T extends object>(skema: T, daftar: string, nomor: string[]): T {
+  if (nomor.length === 0) return skema;
+  const salin = JSON.parse(JSON.stringify(skema)) as { properties: Record<string, { items: { properties: Record<string, unknown> } }> };
+  salin.properties[daftar].items.properties.bukti = { type: "array", items: { type: "string", enum: [...new Set(nomor)] } };
+  return salin as T;
+}
+export const skemaJsonPembela = (nomor: string[]) => denganEnumBukti(SKEMA_JSON_PEMBELA, "argumen", nomor);
+export const skemaJsonPenguji = (nomor: string[]) => denganEnumBukti(SKEMA_JSON_PENGUJI, "bantahan", nomor);
+
+/** Kode untuk nomor bukti yang tidak ada dan dibersihkan kode (nomor rujukan tidak menentukan arah). */
+export const KODE_RUJUKAN_DIBERSIHKAN_ARGUMEN = "rujukan_dibersihkan";
+
 export interface HasilPenguji {
   bantahan: Bantahan[];
   risiko: string;
 }
 
-type Validasi<T> = { ok: true; data: T; dipotong: number } | { ok: false; galat: string[]; kode: GalatBerkode[] };
+type Validasi<T> = { ok: true; data: T; dipotong: number; dibersihkan?: GalatBerkode[] } | { ok: false; galat: string[]; kode: GalatBerkode[] };
 
 /** Ambil JSON dari teks jawaban (boleh dibungkus pagar kode). */
 export function bacaJson(teks: string | undefined): unknown {
@@ -394,16 +410,20 @@ export function validasiPembela(raw: unknown, m: MasukanArgumen): Validasi<Hasil
   const baca = statusBacaPerFoto(m);
   if (p.data.ada_argumen && p.data.argumen.length === 0) k.tambah("ada_argumen_kosong", "ada_argumen true tetapi argumen kosong.");
   if (!p.data.ada_argumen && p.data.argumen.length > 0) k.tambah("argumen_tanpa_ada_argumen", "ada_argumen false tetapi argumen diisi.");
+  const bersih = new KumpulanGalat();
   const argumen = p.data.argumen.map((a, i) => {
-    const nomor = [...new Set(a.bukti.map((b) => Number(b.slice(1))))];
+    // Nomor yang tidak ada di daftar bukti dibersihkan kode dan dicatat. Argumen yang lalu tidak punya bukti ditolak.
+    const semua = [...new Set(a.bukti.map((b) => Number(b.slice(1))))];
+    for (const n of semua) if (!jenis.has(n)) bersih.tambah(KODE_RUJUKAN_DIBERSIHKAN_ARGUMEN, `P${i + 1}.bukti: B${n} dibersihkan sistem.`, `P${i + 1}.bukti B${n}`);
+    const nomor = semua.filter((n) => jenis.has(n));
+    if (nomor.length === 0) k.tambah("argumen_tanpa_bukti", `P${i + 1}: tidak merujuk bukti yang ada di daftar bukti.`, `P${i + 1}.bukti`);
     for (const n of nomor) {
-      if (!jenis.has(n)) k.tambah("bukti_tidak_ada", `P${i + 1}: B${n} tidak ada di daftar bukti.`, `P${i + 1} B${n}`);
-      else if (!terbaca.has(n)) {
+      if (!terbaca.has(n)) {
         const belum = baca.get(n) === "belum_dibaca";
         k.tambah(belum ? "bukti_belum_dibaca" : "bukti_tidak_terbaca", `P${i + 1}: B${n} ${belum ? "belum dibaca" : "tidak terbaca"} pada pemeriksaan ini.`, `P${i + 1} B${n}`);
       }
     }
-    if (packingTidakCukup(m.kategori) && nomor.every((n) => jenis.get(n) === "packing")) {
+    if (nomor.length && packingTidakCukup(m.kategori) && nomor.every((n) => jenis.get(n) === "packing")) {
       k.tambah("hanya_packing", `P${i + 1}: hanya merujuk foto packing. Foto packing hanya pembanding untuk paket retur.`, `P${i + 1}`);
     }
     return { kode: `P${i + 1}`, isi: a.isi, bukti: nomor };
@@ -412,7 +432,7 @@ export function validasiPembela(raw: unknown, m: MasukanArgumen): Validasi<Hasil
   if (!m.klaimSeller && SEBUT_KLAIM.test(JSON.stringify(p.data))) k.tambah("sebut_klaim_kosong", "Klaim seller tidak diisi, jadi jangan menyebut klaim seller.");
   cekBelumDibaca(JSON.stringify(p.data), m, k);
   if (k.ada) return gagal();
-  return { ok: true, data: { argumen, catatan: p.data.catatan }, dipotong: dipotong.length };
+  return { ok: true, data: { argumen, catatan: p.data.catatan }, dipotong: dipotong.length, dibersihkan: bersih.kode() };
 }
 
 export function validasiPenguji(raw: unknown, m: MasukanArgumen, pembela: HasilPembela): Validasi<HasilPenguji> {
@@ -430,6 +450,7 @@ export function validasiPenguji(raw: unknown, m: MasukanArgumen, pembela: HasilP
   const statusSyarat = new Map(m.syarat.map((s) => [s.idSyarat, s.status]));
   const idSah = new Set<string>(ATURAN_SHOPEE[m.kategori].syarat.map((s) => s.id));
   const dilihat = new Set<string>();
+  const bersih = new KumpulanGalat();
 
   if (pembela.argumen.length === 0 && p.data.bantahan.length > 0) k.tambah("bantahan_tanpa_argumen", "Pembela tidak punya argumen, jadi bantahan harus kosong.");
   const bantahan: Bantahan[] = p.data.bantahan.map((b) => {
@@ -437,7 +458,8 @@ export function validasiPenguji(raw: unknown, m: MasukanArgumen, pembela: HasilP
     if (dilihat.has(b.kode)) k.tambah("bantahan_ganda", `${b.kode} dibantah lebih dari satu kali.`, b.kode);
     dilihat.add(b.kode);
     const nomor = [...new Set(b.bukti.map((x) => Number(x.slice(1))))];
-    for (const n of nomor) if (!jenis.has(n)) k.tambah("bukti_tidak_ada", `${b.kode}: B${n} tidak ada di daftar bukti.`, `${b.kode} B${n}`);
+    // Nomor yang tidak ada dibersihkan kode dan dicatat; bantahan yang lalu tanpa rujukan sah tetap ditolak di bawah.
+    for (const n of nomor) if (!jenis.has(n)) bersih.tambah(KODE_RUJUKAN_DIBERSIHKAN_ARGUMEN, `${b.kode}.bukti: B${n} dibersihkan sistem.`, `${b.kode}.bukti B${n}`);
     const syaratKurang = [...new Set(b.syarat_kurang)];
     for (const id of syaratKurang) {
       if (!idSah.has(id)) k.tambah("syarat_tidak_ada", `${b.kode}: ${id} bukan kode syarat kategori ini.`, `${b.kode} ${id}`);
@@ -487,7 +509,7 @@ export function validasiPenguji(raw: unknown, m: MasukanArgumen, pembela: HasilP
   if (!m.klaimSeller && SEBUT_KLAIM.test(JSON.stringify(p.data))) k.tambah("sebut_klaim_kosong", "Klaim seller tidak diisi, jadi jangan menyebut klaim seller.");
   cekBelumDibaca(JSON.stringify(p.data), m, k);
   if (k.ada) return gagal();
-  return { ok: true, data: { bantahan, risiko: p.data.risiko }, dipotong: dipotong.length };
+  return { ok: true, data: { bantahan, risiko: p.data.risiko }, dipotong: dipotong.length, dibersihkan: bersih.kode() };
 }
 
 // ---------- Pemanggilan ----------
@@ -517,6 +539,7 @@ interface JawabanSah<T> {
   /** Kode galat jawaban pertama bila perlu diperbaiki. */
   diperbaiki: GalatBerkode[];
   dipotong: number;
+  dibersihkan: GalatBerkode[];
 }
 
 const JSON_TIDAK_SAH: GalatBerkode[] = [{ kode: "json_tidak_sah" }];
@@ -542,7 +565,7 @@ async function mintaDenganPerbaikan<T>(
     if (!v.ok) throw new GalatFormat(raw2 === null ? JSON_TIDAK_SAH : v.kode);
   }
   if (!v.ok) throw new GalatFormat(kodePertama);
-  return { data: v.data, diperbaiki: kodePertama, dipotong: v.dipotong };
+  return { data: v.data, diperbaiki: kodePertama, dipotong: v.dipotong, dibersihkan: v.dibersihkan ?? [] };
 }
 
 // ---------- Argumen yang hanya bersandar pada hal yang belum pasti ----------
@@ -584,28 +607,38 @@ export function buangArgumenTidakPasti(h: HasilPembela, m: MasukanArgumen): Hasi
   return { argumen: tetap.map((a, i) => ({ ...a, kode: `P${i + 1}` })), catatan, dibuang };
 }
 
-export async function jalankanPembela(m: MasukanArgumen, ktx: KonteksPanggil): Promise<HasilPembela & { dibuang: number; diperbaiki: GalatBerkode[]; dipotong: number }> {
-  const permintaan = permintaanJson(ktx.port.konfigurasi.modelAgen, INSTRUKSI_PEMBELA, SKEMA_JSON_PEMBELA, dataUntukModel(m));
+const nomorKasus = (m: MasukanArgumen) => m.bukti.map((b) => `B${b.nomor}`);
+
+export async function jalankanPembela(
+  m: MasukanArgumen,
+  ktx: KonteksPanggil,
+): Promise<HasilPembela & { dibuang: number; diperbaiki: GalatBerkode[]; dipotong: number; dibersihkan: GalatBerkode[] }> {
+  const permintaan = permintaanJson(ktx.port.konfigurasi.modelAgen, INSTRUKSI_PEMBELA, skemaJsonPembela(nomorKasus(m)), dataUntukModel(m));
   const j = await mintaDenganPerbaikan(ktx, permintaan, (raw) => validasiPembela(raw, m));
-  return { ...buangArgumenTidakPasti(j.data, m), diperbaiki: j.diperbaiki, dipotong: j.dipotong };
+  return { ...buangArgumenTidakPasti(j.data, m), diperbaiki: j.diperbaiki, dipotong: j.dipotong, dibersihkan: j.dibersihkan };
 }
 
-export async function jalankanPenguji(m: MasukanArgumen, pembela: HasilPembela, ktx: KonteksPanggil): Promise<HasilPenguji & { diperbaiki: GalatBerkode[]; dipotong: number }> {
+export async function jalankanPenguji(
+  m: MasukanArgumen,
+  pembela: HasilPembela,
+  ktx: KonteksPanggil,
+): Promise<HasilPenguji & { diperbaiki: GalatBerkode[]; dipotong: number; dibersihkan: GalatBerkode[] }> {
   const data = {
     ...dataUntukModel(m),
     argumen_pembela: pembela.argumen.map((a) => ({ kode: a.kode, isi: a.isi, bukti: a.bukti.map((n) => `B${n}`) })),
     catatan_pembela: pembela.catatan,
   };
-  const permintaan = permintaanJson(ktx.port.konfigurasi.modelAgen, INSTRUKSI_PENGUJI, SKEMA_JSON_PENGUJI, data);
+  const permintaan = permintaanJson(ktx.port.konfigurasi.modelAgen, INSTRUKSI_PENGUJI, skemaJsonPenguji(nomorKasus(m)), data);
   const j = await mintaDenganPerbaikan(ktx, permintaan, (raw) => validasiPenguji(raw, m, pembela));
-  return { ...j.data, diperbaiki: j.diperbaiki, dipotong: j.dipotong };
+  return { ...j.data, diperbaiki: j.diperbaiki, dipotong: j.dipotong, dibersihkan: j.dibersihkan };
 }
 
 /** Kalimat tambahan untuk catatan langkah: kode perbaikan dan jumlah teks yang dipotong. */
-function catatanRapikan(h: { diperbaiki: GalatBerkode[]; dipotong: number }) {
+function catatanRapikan(h: { diperbaiki: GalatBerkode[]; dipotong: number; dibersihkan?: GalatBerkode[] }) {
   return [
     h.diperbaiki.length ? ` Jawaban pertama diperbaiki (kode: ${ringkasGalat(h.diperbaiki)}).` : "",
     h.dipotong ? ` ${h.dipotong} teks terlalu panjang dipotong sistem.` : "",
+    h.dibersihkan?.length ? ` Rujukan bukti tidak sah dibersihkan sistem (kode: ${ringkasGalat(h.dibersihkan)}).` : "",
   ].join("");
 }
 

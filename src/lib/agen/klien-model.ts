@@ -98,6 +98,26 @@ export function buatKlienGemini(apiKey: string, opsi: { fetch?: typeof fetch } =
   };
 }
 
+/**
+ * Jenis galat 400 dari pesan Google (pesan tidak disimpan, hanya jenisnya):
+ * - kunci_api: kunci API salah, kedaluwarsa, atau tidak diizinkan;
+ * - foto: foto tidak bisa diproses;
+ * - skema: skema jawaban atau deklarasi alat ditolak;
+ * - format: format permintaan lain ditolak (pesan umum "invalid argument" tanpa keterangan foto atau kunci).
+ * Urutan pemeriksaan: kunci, foto, skema, lalu format.
+ */
+export type Jenis400 = "kunci_api" | "foto" | "skema" | "format";
+export function jenisGalat400(pesan: string): Jenis400 {
+  if (/api[_ ]?key|key expired|permission[_ ]denied|unregistered callers|credential/i.test(pesan)) return "kunci_api";
+  if (/image|inline_?data|base64|unable to process input/i.test(pesan)) return "foto";
+  if (/schema|function_?declarations|generation_?config|invalid json payload|unknown name|\benum\b|response_?mime/i.test(pesan)) {
+    return "skema";
+  }
+  return "format";
+}
+/** Galat 400 yang boleh dialihkan sekali ke model foto cadangan: hanya karena skema atau format permintaan. */
+export const bolehAlihkan400 = (j: Jenis400) => j === "skema" || j === "format";
+
 /** Pesan galat Google sampai 1.000 karakter, dengan kunci API disamarkan. */
 export function ringkasPesan(pesan: string) {
   return pesan

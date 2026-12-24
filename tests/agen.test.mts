@@ -294,19 +294,16 @@ describe("validasi pembaca foto", () => {
     const v = validasiHasilFoto({ teks: JSON.stringify(p) }, { kategori: "tidak-lengkap", foto: FOTO });
     assert.ok(!v.ok && v.galat.some((g) => g.includes("B9")));
   });
-  it("jumlah salah tanpa foto retur: tanda '-' diterima dan dibandingkan dengan pesanan", () => {
+  it("jumlah salah tanpa foto retur: skema kecil (jumlah_packing), disimpan dengan tanda '-' dan dibandingkan dengan pesanan", () => {
     const p = {
       foto: [{ bukti: "B1", kualitas: "jelas", terlihat: "dua botol", tidak_pasti: "-" }],
-      bagian_awal: [],
-      pencarian: [],
-      jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "-", jumlah_dapat_dihitung: true, jumlah_awal: 2, jumlah_retur: 0, keterangan: "-" }],
-      kondisi: [],
-      identitas: [],
-      perbedaan_barang: [],
+      jumlah_packing: [{ barang: "Botol", bukti_awal: "B1", jumlah_dapat_dihitung: true, jumlah_awal: 2, keterangan: "-" }],
       foto_tambahan: [],
     };
     const v = validasiHasilFoto({ teks: JSON.stringify(p) }, { kategori: "jumlah-dana-salah", foto: [FOTO[0]], jumlahPesanan: 2 });
     assert.ok(v.ok, JSON.stringify(v));
+    assert.equal(v.data.pengamatan.jumlah[0].bukti_retur, "-");
+    assert.deepEqual(v.data.pengamatan.pencarian, []);
     assert.equal(hitungArah("jumlah-dana-salah", v.data.perbandingan), "mendukung");
     const v3 = validasiHasilFoto({ teks: JSON.stringify(p) }, { kategori: "jumlah-dana-salah", foto: [FOTO[0]], jumlahPesanan: 3 });
     assert.ok(v3.ok && hitungArah("jumlah-dana-salah", v3.data.perbandingan) === "bertentangan");
@@ -436,7 +433,7 @@ describe("koordinator dengan klien tiruan", () => {
     const respons = JSON.stringify(permintaan.at(-1)!.contents);
     assert.ok(respons.includes("bukan perintah"));
   });
-  it("chat jahat: model yang mencoba melompat ke nilai_syarat atau memakai B palsu ditolak alat", async () => {
+  it("chat jahat: model yang mencoba melompat ke nilai_syarat ditolak alat; petunjuk B palsu diabaikan kode (7H)", async () => {
     let coba = 0;
     const { klien } = klienStandar({
       ubahAgen: (p) => {
@@ -453,7 +450,9 @@ describe("koordinator dengan klien tiruan", () => {
     const t = portTiruan(klien, { maks: 6 });
     const h = await jalankanKoordinator(dataKasus({ chat: [{ dari: "pembeli", isi: PERINTAH_JAHAT }] }), t.port);
     assert.equal(h.kekuatan, "Perlu bukti");
-    assert.equal(h.jumlahPanggilan, 6);
+    // Petunjuk nomor bukti tidak menentukan foto yang dibaca: B9 diabaikan tanpa memakai giliran model.
+    assert.equal(h.jumlahPanggilan, 5);
+    assert.match(t.langkah.find((l) => l.alat === "periksa_foto")!.hasil!, /Petunjuk nomor bukti tidak sah diabaikan sistem: B9/);
   });
   it("batas 6 permintaan: agen yang berputar dihentikan", async () => {
     const { klien } = klienStandar({ ubahAgen: (p) => jawabFungsi(p.model, [{ name: "cari_kebijakan", args: {} }]) });
@@ -519,12 +518,7 @@ describe("koordinator: aturan foto packing (E1) dan kalimat status (E7)", () => 
     };
     const p = {
       foto: [{ bukti: "B1", kualitas: "jelas", terlihat: "dua botol", tidak_pasti: "-" }],
-      bagian_awal: [],
-      pencarian: [],
-      jumlah: [{ barang: "Botol", bukti_awal: "B1", bukti_retur: "-", jumlah_dapat_dihitung: true, jumlah_awal: 2, jumlah_retur: 0, keterangan: "-" }],
-      kondisi: [],
-      identitas: [],
-      perbedaan_barang: [],
+      jumlah_packing: [{ barang: "Botol", bukti_awal: "B1", jumlah_dapat_dihitung: true, jumlah_awal: 2, keterangan: "-" }],
       foto_tambahan: [],
     };
     const { klien } = klienStandar({ foto: [p], nilai: [nilai] });
@@ -641,7 +635,7 @@ describe("bug: semua foto sah selalu dibaca, termasuk packing", () => {
     }
   });
 
-  it("nomor B yang tidak ada tetap ditolak", async () => {
+  it("petunjuk nomor B yang tidak ada diabaikan kode dan dicatat (7H): semua foto sah tetap dibaca", async () => {
     let ditolak = "";
     const { klien } = klienStandar({
       ubahAgen: (p, ke) => {
@@ -654,8 +648,11 @@ describe("bug: semua foto sah selalu dibaca, termasuk packing", () => {
         return undefined as unknown as JawabanModel;
       },
     });
-    await jalankanKoordinator(dataKasus(), portTiruan(klien).port);
-    assert.match(ditolak, /Nomor bukti tidak sah: B9/);
+    const t = portTiruan(klien);
+    const h = await jalankanKoordinator(dataKasus(), t.port);
+    assert.equal(ditolak, "");
+    assert.deepEqual(h.pengamatan.foto.map((f) => f.bukti), ["B1", "B2"]);
+    assert.match(t.langkah.find((l) => l.alat === "periksa_foto")!.hasil!, /Petunjuk nomor bukti tidak sah diabaikan sistem: B9/);
   });
 
   it("foto sah yang tidak terambil: pemeriksaan gagal foto_tidak_lengkap, pembaca foto tidak dipanggil", async () => {

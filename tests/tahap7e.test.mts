@@ -184,12 +184,12 @@ describe("7E 2: pembaca foto menilai identitas secara terpisah", () => {
     );
     assert.ok(!ganda.ok && ganda.kode.some((k) => k.kode === "identitas_tidak_sekali"));
   });
-  it("validasi: identitas tanpa foto retur, perbedaan tanpa baris identitas, dan nomor bukti salah ditolak", () => {
+  it("validasi: identitas tanpa foto retur diabaikan (7H, skema kecil); perbedaan tanpa baris identitas dan nomor bukti salah ditolak", () => {
     const tanpaRetur = validasiHasilFoto(
       { teks: JSON.stringify({ ...pengamatan(), foto: [pengamatan().foto[0]], pencarian: [], kondisi: [], jumlah: [] }) },
       { kategori: "tidak-lengkap", foto: [FOTO[0]] },
     );
-    assert.ok(!tanpaRetur.ok && tanpaRetur.kode.some((k) => k.kode === "identitas_tanpa_pasangan"));
+    assert.ok(tanpaRetur.ok && tanpaRetur.data.pengamatan.identitas.length === 0 && tanpaRetur.data.identitas === null);
     const lepas = validasiHasilFoto({ teks: JSON.stringify(pengamatan({ perbedaan: [beda("warna", "B3")] })) }, { kategori: "tidak-lengkap", foto: FOTO });
     assert.ok(!lepas.ok && lepas.kode.some((k) => k.kode === "perbedaan_tanpa_identitas"));
     const terbalik = validasiHasilFoto(

@@ -272,6 +272,10 @@ function catatanDb(pemeriksaanId: string): CatatanAgen {
       await detak();
     },
     async panggilan(c) {
+      // Permintaan ditolak (400): catat kode dan model di log server agar mudah ketahuan. Tanpa isi permintaan atau pesan Google.
+      if (c.galat?.startsWith("400")) {
+        console.warn(`[sanggah] permintaan_ditolak ${JSON.stringify({ peran: c.peran, model: c.model, galat: c.galat })}`);
+      }
       await db.transaction(async (tx) => {
         const [p] = await tx
           .update(pemeriksaan)

@@ -1,5 +1,5 @@
 import { JATAH_LANJUTAN, MAKS_PANGGILAN_DB, MAKS_ULANGAN_DB, STATUS_COBA_ULANG, type KonfigurasiAgen } from "./konfigurasi";
-import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } from "./klien-model";
+import { GalatModel, bolehAlihkan400, jenisGalat400, type JawabanModel, type KlienModel, type PermintaanModel } from "./klien-model";
 
 /**
  * Pemanggil model bersama untuk Koordinator, pembaca foto, Pembela, dan Penguji.
@@ -28,20 +28,34 @@ export const PESAN_CADANGAN_JUGA_LAMBAT = "Model cadangan juga tidak menjawab da
 export const PESAN_PERBAIKAN_CADANGAN =
   "Jawaban pertama perlu diperbaiki, tetapi model foto utama tidak bisa dipakai. Foto dibaca ulang sekali oleh model cadangan";
 
-/** Mengapa model cadangan dipakai. Tidak pernah karena jawaban model utama ditolak. */
-export type AlasanCadangan = "sibuk" | "kuota_habis" | "antrean_penuh" | "batas_waktu";
+/** Model foto utama menolak permintaan (galat 400) karena skema atau format permintaannya. */
+export const PESAN_PINDAH_CADANGAN_FORMAT = "Model foto utama menolak format permintaan, memakai model cadangan";
+
+/**
+ * Mengapa model cadangan dipakai. Tidak pernah karena JAWABAN model utama ditolak pemeriksaan kode; "format_ditolak"
+ * berarti PERMINTAAN ditolak model utama (galat 400 karena skema atau format).
+ */
+export type AlasanCadangan = "sibuk" | "kuota_habis" | "antrean_penuh" | "batas_waktu" | "format_ditolak";
 const PESAN_CADANGAN: Record<AlasanCadangan, string> = {
   sibuk: PESAN_PINDAH_CADANGAN,
   kuota_habis: PESAN_PINDAH_CADANGAN_KUOTA,
   antrean_penuh: PESAN_PINDAH_CADANGAN_GILIRAN,
   batas_waktu: PESAN_PINDAH_CADANGAN_LAMBAT,
+  format_ditolak: PESAN_PINDAH_CADANGAN_FORMAT,
 };
+
+/** Kode galat panggilan yang disimpan: status HTTP, dan untuk 400 ditambah jenisnya (misalnya "400_skema"). */
+export function kodeGalatPanggilan(g: GalatModel): string {
+  if (g.status === 400) return `400_${jenisGalat400(g.message)}`;
+  return g.status !== null ? String(g.status) : g.jenis;
+}
 /** Keterangan untuk hasil, misalnya "model cadangan, karena model foto utama sedang sibuk". */
 export const KETERANGAN_CADANGAN: Record<AlasanCadangan, string> = {
   sibuk: "model cadangan, karena model foto utama sedang sibuk",
   kuota_habis: "model cadangan, karena kuota model foto utama hari ini habis",
   antrean_penuh: "model cadangan, karena giliran model foto utama penuh",
   batas_waktu: "model cadangan, karena model foto utama tidak menjawab dalam 90 detik",
+  format_ditolak: "model cadangan, karena model foto utama menolak format permintaan",
 };
 
 export type KodeGagal =
@@ -200,6 +214,9 @@ export type JawabanPanggil = JawabanModel & {
  * model yang menjawab (lihat koordinator). Pengecualian satu-satunya: bila perbaikan format itu tidak bisa dikirim
  * karena model utama sibuk, melewati batas waktu, atau kuotanya habis, foto dibaca ulang SEKALI oleh cadangan dengan
  * permintaan awal (opsi.permintaanCadangan), bila waktunya cukup.
+ * Galat 400 karena skema atau format permintaan (jenisGalat400) juga dialihkan SEKALI ke cadangan (alasan
+ * "format_ditolak", memakai jatah ulangan); model utama tidak diminta lagi. Galat 400 karena kunci API atau foto tidak
+ * dialihkan. Kode galat 400 disimpan dengan jenisnya, misalnya "400_skema".
  */
 export async function panggilModel(
   ktx: KonteksPanggil,
@@ -227,12 +244,13 @@ export async function panggilModel(
   const perbaikan = !!opsi.permintaanCadangan;
   // Perbaikan format: cadangan hanya bila sisa waktu cukup untuk cadangan dan langkah sesudahnya.
   const waktuCukup = () => !perbaikan || (!!opsi.sisaUntukCadangan && opsi.sisaUntukCadangan() >= cfg.cadanganMinMs);
-  const pindahKeCadangan = async (alasan: AlasanCadangan) => {
+  const pindahKeCadangan = async (alasan: AlasanCadangan, kode?: string) => {
     model = cadangan!;
     cadangan = null;
     alasanCadangan = alasan;
     if (opsi.permintaanCadangan) kirimIni = opsi.permintaanCadangan;
-    await ktx.pesanLangkah(perbaikan ? PESAN_PERBAIKAN_CADANGAN : PESAN_CADANGAN[alasan]);
+    const teks = perbaikan ? PESAN_PERBAIKAN_CADANGAN : PESAN_CADANGAN[alasan];
+    await ktx.pesanLangkah(kode ? `${teks} (kode: ${kode})` : teks);
   };
   // Kuota harian model utama sudah habis menurut catatan: langsung cadangan, model utama tidak dicoba.
   if (cadangan && port.sisaHarian && waktuCukup() && (await port.sisaHarian(model)) < 1) await pindahKeCadangan("kuota_habis");
@@ -273,11 +291,12 @@ export async function panggilModel(
       return { ...j, modelDiminta: model, alasanCadangan };
     } catch (e) {
       const g = e instanceof GalatModel ? e : new GalatModel(null, "jaringan", "galat tidak dikenal");
+      const kodeGalat = kodeGalatPanggilan(g);
       await ktx.catatPanggilan({
         peran,
         model,
         modelDipakai: null,
-        galat: g.status !== null ? String(g.status) : g.jenis,
+        galat: kodeGalat,
         lamaMs: port.sekarang() - t0,
         token: { masuk: 0, keluar: 0, pikir: 0 },
         ulangan,
@@ -299,6 +318,16 @@ export async function panggilModel(
           await ktx.pesanLangkah(PESAN_CADANGAN_TIDAK_CUKUP_WAKTU);
         }
         throw new GalatAgen("batas_waktu");
+      }
+      if (g.status === 400) {
+        // Permintaan ditolak. Hanya karena skema atau format permintaan: dialihkan SEKALI ke cadangan (model utama tidak
+        // diminta lagi dengan permintaan yang sama). Kunci API salah atau foto rusak tidak dialihkan.
+        if (bolehAlihkan400(jenisGalat400(g.message)) && cadangan && waktuCukup() && sisaUlanganPeran(a, peran) > 0) {
+          ulangan = true;
+          await pindahKeCadangan("format_ditolak", kodeGalat);
+          continue;
+        }
+        throw new GalatAgen("layanan_ai", `HTTP ${kodeGalat}`);
       }
       const bisaUlang = g.status !== null && STATUS_COBA_ULANG.has(g.status);
       if (bisaUlang && sisaUlanganPeran(a, peran) > 0) {

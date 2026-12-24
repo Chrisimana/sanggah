@@ -1,6 +1,7 @@
 import type { FunctionCall } from "@google/genai";
 import { ATURAN_SHOPEE } from "@/data/aturan-shopee";
 import { JENIS_FOTO_AWAL, JENIS_FOTO_RETUR } from "@/lib/foto-dibaca";
+import { jenisBacaan } from "./periksa-foto";
 import type { KategoriRetur, JenisFoto } from "@/lib/types";
 import { GalatModel, type JawabanModel, type KlienModel, type PermintaanModel } from "./klien-model";
 
@@ -106,9 +107,28 @@ function jawabTeks(model: string, isi: unknown): JawabanModel {
 /**
  * Pengamatan foto tiruan yang lolos validasi: badan barang terlihat, tutup tidak dapat dipastikan (bagian atas
  * terpotong). Identitas: barang yang sama (beda cahaya dicatat, tidak dihitung), atau barang berbeda (warna).
+ * Bentuknya mengikuti permintaan yang dikirim (lihat jenisBacaan): tanpa foto packing atau tanpa foto barang retur hanya
+ * bacaan per foto (ditambah jumlah di foto packing untuk kategori jumlah barang atau dana salah).
  */
 export function pengamatanTiruan(d: DataTiruan, opsi: { identitas?: "sama" | "berbeda" } = {}) {
   const baca = d.bukti.filter((b) => b.bisaDibaca);
+  const jenis = jenisBacaan(d.kategori, baca.map((b) => b.jenis));
+  if (jenis !== "lengkap") {
+    const foto = baca.map((b) => ({
+      bukti: `B${b.nomor}`,
+      kualitas: "jelas",
+      terlihat: "Isi foto tiruan untuk uji tampilan.",
+      tidak_pasti: "Mode tiruan: foto tidak dibaca model.",
+    }));
+    const packing = baca.find((b) => b.jenis === "packing");
+    return {
+      foto,
+      ...(jenis === "bacaan_jumlah" && packing
+        ? { jumlah_packing: [{ barang: d.produk.slice(0, 60) || "Barang", bukti_awal: `B${packing.nomor}`, jumlah_dapat_dihitung: true, jumlah_awal: d.jumlah, keterangan: "-" }] }
+        : {}),
+      foto_tambahan: [],
+    };
+  }
   const awal = baca.find((b) => b.jenis === "packing") ?? baca.find((b) => JENIS_FOTO_AWAL.has(b.jenis));
   const retur = baca.filter((b) => JENIS_FOTO_RETUR.has(b.jenis));
   const B = (n: number) => `B${n}`;
@@ -121,7 +141,8 @@ export function pengamatanTiruan(d: DataTiruan, opsi: { identitas?: "sama" | "be
       terlihat: "Isi foto tiruan untuk uji tampilan.",
       tidak_pasti: "Mode tiruan: foto tidak dibaca model.",
     })),
-    bagian_awal: awal ? bagian.map((nama) => ({ nama, bukti_awal: B(awal.nomor), ciri: `${nama} terlihat di foto awal` })) : [],
+    isi_packing: awal ? bagian.map((nama, i) => ({ bukti: B(awal.nomor), nama, jenis: i === 0 ? "barang_utama" : "bagian_terpisah" })) : [],
+    bagian_awal: awal ? bagian.map((nama) => ({ nama, bukti_awal: B(awal.nomor), ciri: `${nama} terlihat di foto awal`, disebut_klaim: false })) : [],
     pencarian: bagian.flatMap((nama) =>
       retur.map((r) =>
         nama === "Tutup"

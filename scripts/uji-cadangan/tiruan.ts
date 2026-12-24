@@ -55,7 +55,7 @@ export function buatKlienTiruanCadangan(
         { identitas: k.kode === "K08" ? "berbeda" : "sama" },
       );
       if (k.kode === "K03") {
-        for (const c of isi.pencarian) if (c.nama === "Tutup") Object.assign(c, { status: "tempatnya_terlihat_kosong", yang_tampak: "leher botol terbuka", cek_sudut: "semua sudut" });
+        for (const c of ("pencarian" in isi && isi.pencarian) || []) if (c.nama === "Tutup") Object.assign(c, { status: "tempatnya_terlihat_kosong", yang_tampak: "leher botol terbuka", cek_sudut: "semua sudut" });
       }
       return jawab(JSON.stringify(isi), p.model);
     },

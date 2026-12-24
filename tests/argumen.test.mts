@@ -172,7 +172,8 @@ describe("validasi Pembela", () => {
   });
   it("menolak bukti yang tidak ada, tidak terbaca, atau hanya foto packing", () => {
     const b9 = validasiPembela({ ada_argumen: true, argumen: [{ isi: "x", bukti: ["B9"] }], catatan: "x" }, u1);
-    assert.ok(!b9.ok && b9.galat.some((g) => g.includes("B9")));
+    // 7H: nomor yang tidak ada dibersihkan kode; argumen yang lalu tanpa bukti tetap ditolak.
+    assert.ok(!b9.ok && b9.kode.some((g) => g.kode === "argumen_tanpa_bukti"));
     const buram: MasukanArgumen = { ...u1, temuan: u1.temuan.map((t) => (t.nomor === 2 ? { ...t, kualitas: "tidak_terbaca" } : t)) };
     assert.equal(nomorTerbaca(buram).has(2), false);
     const tak = validasiPembela({ ada_argumen: true, argumen: [{ isi: "x", bukti: ["B2"] }], catatan: "x" }, buram);

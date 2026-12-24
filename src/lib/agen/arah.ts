@@ -72,11 +72,14 @@ export function hitungArah(
 const daftar = (xs: string[]) => [...new Set(xs)].join(", ");
 
 /**
- * Kalimat untuk seller tentang klaim dan foto (kategori tidak lengkap, hanya bila klaim menyebut bagian tertentu):
+ * Kalimat untuk seller tentang klaim dan foto (kategori tidak lengkap):
+ * - klaim tidak menyebut bagian tertentu (atau kosong) dan ada bagian yang jelas tidak terlihat: bagian itu disebutkan;
  * - mendukung tetapi tidak ada bagian yang diklaim yang jelas berbeda: klaim tidak cocok dengan foto;
+ * - mendukung, bagian yang diklaim jelas tidak terlihat, dan ada bagian LAIN yang juga jelas tidak terlihat: bagian lain
+ *   itu disebutkan (tetap terdeteksi walau tidak disebut klaim);
  * - bertentangan: bagian yang diklaim terlihat, dan bagian lain yang belum pasti disebutkan;
  * - belum_pasti karena bagian yang diklaim belum pasti: bagian itu disebutkan.
- * NULL bila tidak perlu (klaim tidak menyebut bagian, kategori lain, atau barang berbeda).
+ * NULL bila tidak perlu (kategori lain, barang berbeda, atau tidak ada yang perlu disampaikan).
  */
 export function kalimatKlaim(
   kategori: KategoriRetur,
@@ -87,12 +90,17 @@ export function kalimatKlaim(
   if (kategori !== "tidak-lengkap" || identitas?.hasil === "berbeda") return null;
   const kelengkapan = perbandingan.filter((p) => p.jenis === "kelengkapan");
   const klaim = kelengkapan.filter((p) => p.diklaim);
-  if (klaim.length === 0) return null;
+  const bedaLain = kelengkapan.filter((p) => !p.diklaim && p.hasil === "berbeda").map((p) => p.hal);
+  if (klaim.length === 0) {
+    return bedaLain.length ? `Bagian yang tidak terlihat di foto retur: ${daftar(bedaLain)}.` : null;
+  }
   const namaKlaim = daftar(klaim.map((p) => p.hal));
   if (arah === "mendukung") {
-    if (klaim.some((p) => p.hasil === "berbeda")) return null;
+    if (klaim.some((p) => p.hasil === "berbeda")) {
+      return bedaLain.length ? `Bagian lain yang juga tidak terlihat di foto retur dan tidak disebut di klaim Anda: ${daftar(bedaLain)}.` : null;
+    }
     const beda = [
-      ...kelengkapan.filter((p) => p.hasil === "berbeda").map((p) => `${p.hal} tidak terlihat di foto retur`),
+      ...bedaLain.map((h) => `${h} tidak terlihat di foto retur`),
       ...perbandingan.filter((p) => p.jenis === "jumlah" && p.bukti_retur !== null && p.hasil === "berbeda").map((p) => `jumlah ${p.hal} berbeda`),
     ];
     return `Klaim Anda menyebut ${namaKlaim}, tetapi yang berbeda di foto adalah: ${daftar(beda)}. Klaim Anda tidak cocok dengan foto. Periksa lagi klaim Anda sebelum banding.`;
@@ -103,6 +111,15 @@ export function kalimatKlaim(
   }
   const ragu = klaim.filter((p) => p.hasil === "tidak_pasti").map((p) => p.hal);
   return ragu.length ? `Bagian yang disebut di klaim Anda belum pasti di foto retur: ${daftar(ragu)}.` : null;
+}
+
+/**
+ * Kalimat alasan bila ada barang utama atau bagian dari foto packing yang tidak ada di daftar bagian pembaca foto dan
+ * ditambahkan kode sebagai belum pasti. NULL bila tidak ada.
+ */
+export function kalimatTertinggal(perbandingan: PerbandinganFoto[]): string | null {
+  const nama = perbandingan.filter((p) => p.ditambahSistem).map((p) => p.hal);
+  return nama.length ? `Bagian dari foto packing yang tidak ikut dicari di foto retur, ditambahkan sistem sebagai belum pasti: ${daftar(nama)}.` : null;
 }
 
 /** Kalimat pembuka alasan, ditulis kode agar penjelasan model tidak bisa membalik arah. */

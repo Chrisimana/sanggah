@@ -1,5 +1,6 @@
 import { waktuResetKuota } from "@/lib/agen/konfigurasi";
 import { formatWaktu } from "@/lib/waktu";
+import type { KategoriRetur } from "@/lib/types";
 
 /**
  * Teks persetujuan yang wajib dicentang sebelum pemeriksaan AI. Jangan diubah tanpa izin pemilik proyek.
@@ -136,6 +137,29 @@ export const PESAN_KASUS_CONTOH_AI =
   "Kasus contoh tidak memakai AI. Hasilnya simulasi tetap. Buat kasus baru untuk mencoba pemeriksaan AI.";
 
 /** Pemberitahuan sebelum menekan "Periksa bukti" (keputusan pemilik proyek: foto terkunci setelah pemeriksaan AI apa pun). */
+/**
+ * Pemberitahuan sebelum Periksa bukti bila foto pembanding yang dibutuhkan kategori ini belum ada (lihat
+ * fotoPembandingKurang di foto-dibaca.ts). NULL bila lengkap. Seller tetap boleh melanjutkan.
+ */
+export function teksFotoPembandingKurang(
+  kurang: { packing: boolean; retur: boolean },
+  kategori: KategoriRetur,
+  batasHarian: number,
+): string | null {
+  let awal: string;
+  if (kurang.packing && kurang.retur) {
+    awal = "Foto packing dan foto barang retur belum ada. Tanpa keduanya, barang sebelum dikirim dan sesudah dikembalikan tidak bisa dibandingkan, jadi hasilnya kemungkinan Belum pasti.";
+  } else if (kurang.retur) {
+    awal = "Foto barang retur belum ada. Tanpa foto itu, barang yang dikembalikan tidak bisa dibandingkan dengan foto packing, jadi hasilnya kemungkinan Belum pasti.";
+  } else if (kurang.packing) {
+    awal =
+      kategori === "jumlah-dana-salah"
+        ? "Foto packing belum ada. Tanpa foto itu, jumlah barang saat dikemas tidak bisa dihitung, jadi hasilnya kemungkinan Belum pasti."
+        : "Foto packing belum ada. Tanpa foto itu, tidak ada foto barang sebelum dikirim sebagai pembanding, jadi hasilnya kemungkinan Belum pasti.";
+  } else return null;
+  return `${awal} Pemeriksaan ini tetap memakai satu dari ${batasHarian} jatah pemeriksaan hari ini. Anda tetap boleh melanjutkan, atau tambahkan fotonya dulu.`;
+}
+
 export const TEKS_FOTO_TERKUNCI =
   "Setelah pemeriksaan dimulai, foto yang sudah ada terkunci: tidak bisa dihapus atau diganti jenisnya. Foto tambahan tetap bisa diunggah untuk periksa ulang.";
 
