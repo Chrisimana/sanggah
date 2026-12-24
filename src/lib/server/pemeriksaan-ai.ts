@@ -510,7 +510,7 @@ export interface StatusPemeriksaanAi {
   sibuk: boolean;
   /** Detik sejak pekerjaan yang sedang berjalan dimulai, dihitung database. */
   detik: number;
-  langkah: { urutan: number; judul: string; hasil: string | null; status: string }[];
+  langkah: { urutan: number; judul: string; hasil: string | null; status: string; alat: string | null }[];
 }
 
 export async function statusPemeriksaanTerbaru(sesiId: string, alamat: string): Promise<StatusPemeriksaanAi | null> {
@@ -549,7 +549,7 @@ export async function statusPemeriksaanTerbaru(sesiId: string, alamat: string): 
     kodeGalat: p.kodeGalat,
     detik: Number(lama?.detik ?? 0),
     sibuk: (p.status === "berjalan" || p.statusArgumen === "berjalan") && !!terakhir?.galat && ["429", "500", "503", "504"].includes(terakhir.galat),
-    langkah: langkah.map((l) => ({ urutan: l.urutan, judul: l.judul, hasil: l.hasil, status: l.status })),
+    langkah: langkah.map((l) => ({ urutan: l.urutan, judul: l.judul, hasil: l.hasil, status: l.status, alat: l.alat })),
   };
 }
 

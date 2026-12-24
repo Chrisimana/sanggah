@@ -82,6 +82,8 @@ export interface LangkahAgen {
   status: StatusLangkah;
   /** ISO 8601. */
   waktu: string | null;
+  /** Nama alat agen; dipakai untuk menggabung langkah yang diulang di tampilan. NULL untuk kasus contoh. */
+  alat?: string | null;
 }
 
 export type StatusUji = "bertahan" | "lemah" | "gugur";

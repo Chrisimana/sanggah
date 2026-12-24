@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ambilDb, schema } from "@/db/klien";
 import { bersihkanKasusKedaluwarsa, type DbPembersihan } from "@/db/pembersihan";
 import { catatPembersihan } from "./log-pembersihan";
+import { pembersihanKecilAktif } from "@/lib/jadwal-bersih";
 import { TEKS_PERNYATAAN_DATA } from "@/lib/label-kasus";
 import { samarkanKontak } from "@/lib/samarkan";
 import { dariDbKekuatan, keDbKekuatan } from "@/db/peta";
@@ -197,7 +198,7 @@ export async function buatKasus(_: unknown, formData: FormData): Promise<HasilBu
     });
     // Pembersihan kecil kasus kedaluwarsa setelah respons terkirim: tidak memperlambat seller.
     // Cron tiga kali sehari tetap ada; ini hanya agar kasus lama terhapus lebih cepat.
-    after(bersihkanKecil);
+    if (pembersihanKecilAktif()) after(bersihkanKecil);
     return { id };
   });
 }

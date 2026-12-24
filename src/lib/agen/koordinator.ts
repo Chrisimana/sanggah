@@ -670,7 +670,9 @@ export async function jalankanKoordinator(data: DataKasusAgen, port: PortAgen, o
               ? `Jawaban pembaca foto tidak lolos pemeriksaan${kodeFoto.length ? ` (kode: ${ringkasGalat(kodeFoto)})` : ""}.`
               : e instanceof GalatAgen && e.kode === "foto_tidak_lengkap"
                 ? `${e.message} Pemeriksaan dihentikan karena semua foto sah wajib dibaca.`
-                : "Foto belum bisa dibaca.",
+                : e instanceof GalatAgen && e.kode === "sibuk"
+                  ? "Foto belum bisa dibaca karena layanan AI sedang sibuk."
+                  : "Foto belum bisa dibaca.",
           );
           langkahAktif = null;
           throw e;

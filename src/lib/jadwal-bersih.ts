@@ -9,6 +9,8 @@
  * berjalan di akhir jamnya (+1 jam). Bila satu putaran terlewat, kasus menunggu sampai putaran sesudahnya.
  */
 
+import { modeAiTiruan } from "./agen/klien-tiruan";
+
 export const UMUR_BUKA_JAM = 24;
 export const UMUR_HAPUS_MAKS_JAM = 48;
 
@@ -88,6 +90,15 @@ export function nilaiLogPembersihan(o: CatatanPembersihan) {
 export const JEDA_LOG_TOLAK_MENIT = 60;
 
 /** Penulis satu baris log_pembersihan. batasiTolak: penolakan kunci, dicatat paling banyak sekali per jam per alasan. */
+/**
+ * Pembersihan kecil saat kasus dibuat (after di buatKasus) dilewati ketika mode AI tiruan aktif: uji tampilan lokal
+ * memakai database yang sama dengan produksi dan tidak boleh menghapus kasus pengunjung lain. modeAiTiruan selalu
+ * false di produksi (NODE_ENV=production), jadi di produksi dan mode biasa pembersihan kecil tetap berjalan.
+ */
+export function pembersihanKecilAktif(env: Record<string, string | undefined> = process.env): boolean {
+  return !modeAiTiruan(env);
+}
+
 export type TulisLogPembersihan = (nilai: ReturnType<typeof nilaiLogPembersihan>, batasiTolak: boolean) => Promise<void>;
 
 /**

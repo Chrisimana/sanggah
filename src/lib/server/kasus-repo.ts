@@ -282,6 +282,7 @@ export async function bangunPemeriksaan(
       hasil: l.hasil,
       status: dariDbStatusLangkah(l.status),
       waktu: iso(l.waktu),
+      alat: l.alat,
     })),
     syarat: syarat.map(
       (s): SyaratBukti => ({

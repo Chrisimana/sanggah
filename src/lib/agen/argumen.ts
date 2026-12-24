@@ -668,7 +668,11 @@ export async function jalankanUjiArgumen(
             ? `Waktu tidak cukup untuk ${siapa}.`
             : kode === "batas_panggilan"
               ? `Jatah permintaan habis sebelum ${siapa}.`
-              : `${siapa} belum bisa dijalankan.`,
+              : kode === "sibuk"
+                ? `${siapa} belum bisa dijalankan karena layanan AI sedang sibuk.`
+                : kode === "kuota_habis"
+                  ? `${siapa} belum bisa dijalankan karena kuota harian layanan AI habis.`
+                  : `${siapa} belum bisa dijalankan.`,
       );
       throw e;
     } finally {

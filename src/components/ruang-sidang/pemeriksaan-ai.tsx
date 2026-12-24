@@ -30,6 +30,7 @@ import {
   TEKS_LANJUTAN_ARGUMEN_TERPAKAI,
   LANGKAH_SETELAH_ARGUMEN_TERPAKAI,
 } from "@/lib/pesan-ai";
+import { gabungLangkahUlang } from "@/lib/langkah-ulang";
 import type { Bukti, IdBukti, Kasus, LangkahAgen, Pemeriksaan } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DaftarChip } from "./chip-bukti";
@@ -150,7 +151,7 @@ export function DaftarLangkah({ langkah, selesai }: { langkah: LangkahAgen[]; se
   if (langkah.length === 0) return <p className="mt-2 text-kecil text-tinta-lembut">Belum ada langkah yang tercatat.</p>;
   return (
     <ol className="mt-2">
-      {langkah.map((l) => {
+      {gabungLangkahUlang(langkah).map((l) => {
         // Langkah rencana yang tidak pernah dijalankan pada pemeriksaan yang sudah berakhir.
         const status = selesai && l.status === "Menunggu" ? "Tidak dijalankan" : l.status;
         return (
@@ -170,6 +171,11 @@ export function DaftarLangkah({ langkah, selesai }: { langkah: LangkahAgen[]; se
                   {status}
                 </span>
               </p>
+              {l.keteranganPercobaan && (
+                <p data-percobaan={l.percobaan} className="text-kecil font-bold">
+                  {l.keteranganPercobaan}
+                </p>
+              )}
               {l.hasil && <p className="text-kecil text-tinta-lembut">{l.hasil}</p>}
             </div>
           </li>
@@ -187,7 +193,7 @@ interface StatusPolling {
   sibuk: boolean;
   /** Detik sejak pekerjaan dimulai, dari server. NULL sebelum status pertama dimuat. */
   detik: number | null;
-  langkah: { urutan: number; judul: string; hasil: string | null; status: string }[];
+  langkah: { urutan: number; judul: string; hasil: string | null; status: string; alat?: string | null }[];
 }
 
 /**
@@ -255,6 +261,7 @@ export function ProgresPemeriksaan({ kasus, awal }: { kasus: Kasus; awal: Pemeri
     hasil: l.hasil,
     status: LABEL_LANGKAH[l.status] ?? "Menunggu",
     waktu: null,
+    alat: l.alat ?? null,
   }));
 
   const argumen = data.status === "selesai";

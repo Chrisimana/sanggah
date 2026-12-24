@@ -180,12 +180,51 @@ async function jalankanSkenario(c, s) {
         return { ok, info: langkahFoto.replace(/\s+/g, " ").slice(0, 140), sel: '[aria-labelledby="judul-rencana"]' };
       });
     }
+
+    // Langkah yang diulang tampil SATU kali dengan keterangan percobaan (Ruang sidang; data di database tidak diubah).
+    const harapan = {
+      "pembela-gagal": ["Menyusun argumen seller (Pembela)", "Selesai pada percobaan ke-2. Percobaan pertama gagal karena jawabannya tidak lolos pemeriksaan."],
+      "penguji-gagal": ["Menguji argumen (Penguji)", "Selesai pada percobaan ke-2. Percobaan pertama gagal karena layanan sibuk."],
+      "pembela-gagal-lagi": ["Menyusun argumen seller (Pembela)", "Gagal pada percobaan ke-2. Percobaan pertama juga gagal karena jawabannya tidak lolos pemeriksaan."],
+    }[s];
+    let nomorRuang = null;
+    await setelahMuatUlang("langkah yang diulang tampil satu kali", async () => {
+      const d = await page.evaluate(() => {
+        const li = [...document.querySelectorAll('[aria-labelledby="judul-rencana"] li')];
+        const judul = li.map((x) => x.querySelector("span.font-bold")?.textContent?.trim() ?? "");
+        return {
+          judul,
+          nomor: li.map((x) => x.querySelector("span")?.textContent?.trim()),
+          diulang: li.filter((x) => x.querySelector("[data-percobaan]")).map((x) => [x.querySelector("span.font-bold")?.textContent?.trim(), x.querySelector("[data-percobaan]").textContent.trim()]),
+        };
+      });
+      const sekali = ["Menyusun argumen seller (Pembela)", "Menguji argumen (Penguji)"].every((j) => d.judul.filter((x) => x === j).length === 1);
+      const urut = d.nomor.every((n, i) => n === String(i + 1));
+      nomorRuang = String(d.judul.indexOf(harapan[0]) + 1);
+      const ok = sekali && urut && d.diulang.length === 1 && d.diulang[0][0] === harapan[0] && d.diulang[0][1] === harapan[1];
+      return { ok, info: `${d.judul.length} langkah, nomor ${d.nomor.join(",")}; ${d.diulang.map((x) => x.join(": ")).join(" | ")}`, sel: '[aria-labelledby="judul-rencana"]' };
+    });
     await cobaLagiLewatApi(page, cek, "Lanjutkan kedua lewat API ditolak");
 
     // Foto tidak dibaca ulang: riwayat mencatat satu langkah baca foto oleh model (pemeriksaan pertama) saja.
-    await page.goto(`${BASE}/riwayat`, { waitUntil: "networkidle2" });
-    const riwayat = await page.evaluate(() => document.body.innerText);
-    cek("riwayat: hasil baca foto dari pemeriksaan sebelumnya dipakai, foto tidak dibaca ulang", /tanpa membaca foto ulang/.test(riwayat));
+    for (const w of [375, 1440]) {
+      await page.setViewport(VP[w]);
+      await page.goto(`${BASE}/riwayat`, { waitUntil: "networkidle2" });
+      const riwayat = await page.evaluate(() => document.body.innerText);
+      cek(`${w}: riwayat: hasil baca foto dari pemeriksaan sebelumnya dipakai, foto tidak dibaca ulang`, /tanpa membaca foto ulang/.test(riwayat));
+      const nama = harapan[0].replace(/[()]/g, "\\$&");
+      // Nomor langkah di Riwayat sama dengan nomor di Ruang sidang untuk kedua percobaan.
+      const ke1 = new RegExp(`Langkah ${nomorRuang}, ${nama} \\(percobaan ke-1\\): gagal`).test(riwayat);
+      const ke2 = new RegExp(`Langkah ${nomorRuang}, ${nama} \\(percobaan ke-2\\): ${s === "pembela-gagal-lagi" ? "gagal" : "selesai"}`).test(riwayat);
+      cek(`${w}: riwayat mencatat setiap percobaan dengan nomor langkah yang sama dengan Ruang sidang`, ke1 && ke2, `langkah ${nomorRuang}; ke-1 ${ke1}, ke-2 ${ke2}`);
+      const el = await page.evaluateHandle((n) => [...document.querySelectorAll("li, p")].filter((x) => x.textContent.includes(n + " (percobaan ke-1)")).sort((a, b) => a.textContent.length - b.textContent.length)[0] ?? null, harapan[0]);
+      if (el.asElement()) {
+        await el.asElement().evaluate((x) => x.scrollIntoView({ block: "center" }));
+        await tidur(150);
+      }
+      await page.screenshot({ path: `${T}/lanjutan-${s}-riwayat-percobaan-${w}.png` });
+    }
+    await page.setViewport(VP[1440]);
   } catch (e) {
     cek("skenario berjalan sampai selesai", false, e instanceof Error ? e.message.slice(0, 300) : String(e));
     await page.screenshot({ path: `${T}/lanjutan-${s}-galat.png`, fullPage: true }).catch(() => {});

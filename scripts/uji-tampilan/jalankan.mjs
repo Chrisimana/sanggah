@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
+import { buatPenjagaData } from "./jaga-data.mjs";
 import { ujiLanjutan } from "./lanjutan.mjs";
 import { bacaSisa, buatPembersih, idKasusDariUrl, pasangPenghentian, tulisSisa } from "./pembersih.mjs";
 
@@ -108,6 +109,8 @@ const PONSEL = [
   [667, 375],
 ].map(([width, height]) => ({ width, height, deviceScaleFactor: 2, isMobile: true, hasTouch: true, isLandscape: width > height }));
 
+// Kasus pengunjung yang sudah ada dicatat SEBELUM kasus uji dibuat (hanya baca).
+const penjaga = await buatPenjagaData(PROYEK);
 let kasusId = null;
 try {
   page.setDefaultTimeout(120_000);
@@ -627,6 +630,14 @@ try {
   const sesudah = await page.goto(`${BASE}/kasus/${kasusId}`, { waitUntil: "domcontentloaded" });
   cek("kasus uji dihapus lewat tombol (halaman kasus memberi 404)", sesudah.status() === 404, `${sesudah.status()}`);
   cek("tanpa galat JavaScript", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));
+  if (penjaga) {
+    const d = await penjaga.periksa();
+    cek(
+      "data pengunjung utuh: tidak ada pembersihan kecil saat kasus uji dibuat (mode tiruan)",
+      d.logKasusBaru === 0 && (d.hilang === 0 || d.logCronAtauManual > 0),
+      `kasus pengunjung sebelum uji ${penjaga.jumlahAwal} (kedaluwarsa ${penjaga.jumlahKedaluwarsa}), hilang ${d.hilang}, log kasus_baru ${d.logKasusBaru}, log cron/manual ${d.logCronAtauManual}`,
+    );
+  } else cek("data pengunjung utuh", false, "DATABASE_URL tidak terbaca");
 } catch (e) {
   cek("uji berjalan sampai selesai", false, e instanceof Error ? e.message.slice(0, 300) : String(e));
 } finally {

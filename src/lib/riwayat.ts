@@ -1,3 +1,4 @@
+import { nomorLangkahTampil, nomorPercobaan } from "./langkah-ulang";
 import type { CatatanRiwayat, PelakuRiwayat } from "./types";
 
 /**
@@ -68,14 +69,26 @@ export function susunCatatanRiwayat(
 ): CatatanRiwayat[] {
   const langkahTampil = langkah.filter((l) => !sembunyikan.has(l.pemeriksaanId) && (l.selesai ?? l.mulai));
   const kunci = (pemeriksaanId: string, alat: string) => `${pemeriksaanId}:${alat}`;
-  const pasangan = new Map(langkahTampil.filter((l) => l.alat).map((l) => [kunci(l.pemeriksaanId, l.alat!), l]));
+  // Satu alat bisa punya beberapa percobaan: log dipasangkan ke percobaan terakhir yang sudah mulai saat log ditulis.
+  const pasangan = new Map<string, BarisLangkah[]>();
+  for (const l of [...langkahTampil].sort((a, b) => a.urutan - b.urutan)) {
+    if (!l.alat) continue;
+    const k = kunci(l.pemeriksaanId, l.alat);
+    pasangan.set(k, [...(pasangan.get(k) ?? []), l]);
+  }
+  const pasanganUntuk = (k: string, waktu: Date): BarisLangkah | undefined => {
+    const daftar = pasangan.get(k);
+    if (!daftar) return undefined;
+    const sudahMulai = daftar.filter((l) => (l.mulai ?? l.selesai)!.getTime() <= waktu.getTime());
+    return sudahMulai[sudahMulai.length - 1] ?? daftar[0];
+  };
   const tambahan = new Map<string, string[]>();
 
   const catatan: CatatanRiwayat[] = [];
   for (const b of log) {
     if (b.pemeriksaanId && sembunyikan.has(b.pemeriksaanId)) continue;
     const alat = b.pelaku === "agen" && b.pemeriksaanId ? alatUntukLog(b.aksi) : null;
-    const l = alat ? pasangan.get(kunci(b.pemeriksaanId!, alat)) : undefined;
+    const l = alat ? pasanganUntuk(kunci(b.pemeriksaanId!, alat), b.waktu) : undefined;
     if (l) {
       const daftar = tambahan.get(l.id) ?? [];
       daftar.push(b.aksi);
@@ -91,9 +104,14 @@ export function susunCatatanRiwayat(
     });
   }
 
+  // Langkah yang dijalankan lebih dari sekali: setiap percobaan tetap satu catatan, diberi nomor percobaan.
+  const percobaan = nomorPercobaan(langkahTampil);
+  // Nomor langkah sama dengan Ruang sidang (dihitung dari semua baris, termasuk yang belum dijalankan).
+  const nomor = nomorLangkahTampil(langkah);
   for (const l of langkahTampil) {
     const waktu = (l.selesai ?? l.mulai)!;
-    let aksi = `Langkah ${l.urutan}, ${l.judul}: ${LABEL_LANGKAH[l.status] ?? l.status}.${l.hasil ? ` ${l.hasil}` : ""}`;
+    const ke = percobaan.get(l.id);
+    let aksi = `Langkah ${nomor.get(l.id) ?? l.urutan}, ${l.judul}${ke ? ` (percobaan ke-${ke})` : ""}: ${LABEL_LANGKAH[l.status] ?? l.status}.${l.hasil ? ` ${l.hasil}` : ""}`;
     for (const t of tambahan.get(l.id) ?? []) {
       const sisa = sisaKalimat(t, aksi);
       if (sisa) aksi += ` ${sisa}`;
