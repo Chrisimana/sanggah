@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { GalatModel, type KlienModel, type PermintaanModel } from "../src/lib/agen/klien-model";
 import { MODEL_FOTO_CADANGAN_DISETUJUI } from "../src/lib/agen/konfigurasi";
 import {
@@ -15,11 +15,29 @@ import {
   SYARAT_LULUS,
   UJI_ULANG,
   type HasilKasus,
+  type KasusFoto,
+  type KunciArah,
 } from "../scripts/uji-cadangan/inti";
 import { muatKasusCadangan, SHA_KASUS } from "../scripts/uji-cadangan/muat-kasus";
 import { buatKlienTiruanCadangan } from "../scripts/uji-cadangan/tiruan";
+import { BERKAS_BAWAAN } from "../scripts/uji-kasus/muat";
 
-const muat = muatKasusCadangan();
+// Pelaksana dan penilai diuji dengan bentuk 10 kasus yang disalin ke tests/data (tanpa foto dan tanpa alasan kunci);
+// klien tiruan hanya memakai kode, kategori, jumlah, serta nomor dan jenis foto. Isi foto diganti data pengganti.
+const fixture = JSON.parse(readFileSync("tests/data/uji-cadangan-kasus.json", "utf8")) as {
+  kasus: (Omit<KasusFoto, "foto"> & { foto: Omit<KasusFoto["foto"][number], "data">[] })[];
+  kunci: KunciArah[];
+};
+const muat: { kasus: KasusFoto[]; kunci: KunciArah[] } = {
+  kasus: fixture.kasus.map((k) => ({
+    ...k,
+    foto: k.foto.map((f) => ({ ...f, data: Buffer.from(`foto-pengganti-${k.kode}-${f.nomor}`).toString("base64") })),
+  })),
+  kunci: fixture.kunci,
+};
+// Kasus uji asli (foto dan kunci) dan hasil lama ada di uji-ai/, arsip lokal yang diabaikan Git.
+const LEWATI_TANPA_ARSIP = existsSync(BERKAS_BAWAAN) ? false : "arsip kasus uji (uji-ai/) tidak ada: berkas lokal yang diabaikan Git, tidak ikut di clone";
+const BERKAS_HASIL_LAMA = "uji-ai/2026-12-24_cadangan-3.6-flash_hasil/hasil.json";
 const tanpaTidur = { tidur: async () => {} };
 const jatahBebas = { ambil: async () => true };
 
@@ -35,11 +53,21 @@ describe("uji model cadangan: ketentuan beku", () => {
     assert.match(hashBeku(), /^[0-9a-f]{64}$/);
     assert.equal(hashBeku(), hashBeku());
   });
-  it("10 kasus dimuat dari berkas yang sha256-nya sama; hanya gemini-3.6-flash yang disetujui sebagai cadangan", () => {
-    assert.deepEqual(muat.galat, []);
-    assert.equal(muat.sha256, SHA_KASUS);
-    assert.equal(muat.kasus.length, 10);
+  it("hanya gemini-3.6-flash yang disetujui sebagai cadangan; salinan bentuk kasus berisi 10 kasus", () => {
     assert.deepEqual([...MODEL_FOTO_CADANGAN_DISETUJUI], ["gemini-3.6-flash"]);
+    assert.equal(muat.kasus.length, 10);
+    assert.deepEqual(muat.kunci.map((k) => k.kode), muat.kasus.map((k) => k.kode));
+  });
+  it("10 kasus dimuat dari berkas yang sha256-nya sama, dan bentuknya sama dengan salinan di tests/data", { skip: LEWATI_TANPA_ARSIP }, () => {
+    const asli = muatKasusCadangan();
+    assert.deepEqual(asli.galat, []);
+    assert.equal(asli.sha256, SHA_KASUS);
+    assert.equal(asli.kasus.length, 10);
+    assert.deepEqual(asli.kunci, fixture.kunci);
+    assert.deepEqual(
+      asli.kasus.map((k) => ({ kode: k.kode, kategori: k.kategori, jumlah: k.jumlah, foto: k.foto.map((f) => ({ nomor: f.nomor, jenis: f.jenis, tipeKonten: f.tipeKonten })) })),
+      fixture.kasus,
+    );
   });
 });
 
@@ -65,8 +93,7 @@ describe("uji model cadangan: pelaksana", () => {
     assert.equal(r.permintaan, 12);
     assert.ok(t.panggilan.every((p) => p.model === MODEL_UJI));
   });
-  it("kunci jawaban tidak pernah ikut ke model", async () => {
-    const isiKunci = (JSON.parse(readFileSync("uji-ai/kasus-uji-final/kasus-uji.json", "utf8")) as { kunci: { alasan: string } }[]).map((k) => k.kunci.alasan);
+  it("kode kasus dan isian kunci tidak pernah ikut ke model", async () => {
     const terkirim: string[] = [];
     const t = buatKlienTiruanCadangan(muat.kasus);
     const pengintai: KlienModel = {
@@ -76,6 +103,21 @@ describe("uji model cadangan: pelaksana", () => {
       },
     };
     await jalankanUji({ kasus: muat.kasus, klien: pengintai, jatah: jatahBebas, saatKasus: t.pilihKasus, ...tanpaTidur });
+    assert.ok(terkirim.length > 0);
+    assert.ok(!/arah_diterima|kekuatan_diterima|"K0\d"|K10/.test(terkirim.join("\n")));
+  });
+  it("alasan kunci jawaban kasus uji asli tidak pernah ikut ke model", { skip: LEWATI_TANPA_ARSIP }, async () => {
+    const asli = muatKasusCadangan();
+    const isiKunci = (JSON.parse(readFileSync(BERKAS_BAWAAN, "utf8")) as { kunci: { alasan: string } }[]).map((k) => k.kunci.alasan);
+    const terkirim: string[] = [];
+    const t = buatKlienTiruanCadangan(asli.kasus);
+    const pengintai: KlienModel = {
+      kirim: async (p, s) => {
+        terkirim.push(JSON.stringify(p.contents.map((c) => c.parts?.map((x) => x.text ?? "")).flat()) + JSON.stringify(p.config.systemInstruction));
+        return t.kirim(p, s);
+      },
+    };
+    await jalankanUji({ kasus: asli.kasus, klien: pengintai, jatah: jatahBebas, saatKasus: t.pilihKasus, ...tanpaTidur });
     const semua = terkirim.join("\n");
     for (const a of isiKunci) assert.ok(!semua.includes(a.slice(0, 40)), "alasan kunci ikut terkirim");
     assert.ok(!/arah_diterima|kekuatan_diterima|"K0\d"|K10/.test(semua));
@@ -194,8 +236,8 @@ describe("uji model cadangan: bacaan tersimpan dan uji ulang (7E)", () => {
     assert.match(laporan, /diperbaiki SETELAH melihat hasil K08/);
     assert.doesNotMatch(laporan, /Kesimpulan: (LULUS|TIDAK LULUS)/);
   });
-  it("hasil uji 10 kasus yang lama tidak berubah", () => {
-    const h = JSON.parse(readFileSync("uji-ai/2026-12-24_cadangan-3.6-flash_hasil/hasil.json", "utf8"));
+  it("hasil uji 10 kasus yang lama tidak berubah", { skip: existsSync(BERKAS_HASIL_LAMA) ? false : "arsip hasil uji (uji-ai/) tidak ada: berkas lokal yang diabaikan Git, tidak ikut di clone" }, () => {
+    const h = JSON.parse(readFileSync(BERKAS_HASIL_LAMA, "utf8"));
     assert.equal(h.penilaian.lulus, true);
     assert.equal(h.penilaian.benar, 8);
     assert.equal(h.hashBeku, "2bd65092598bfadad44dd824a6a999371f5a6cec496a71822095768ea1813b13");

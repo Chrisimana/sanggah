@@ -222,12 +222,22 @@ describe("teks persetujuan AI (izin pemilik)", () => {
     assert.match(baca("src/lib/server/pemeriksaan-ai.ts"), /if \(!persetujuan\) throw new GalatPengguna/);
   });
 
-  it("teks lama tidak dikutip lagi di kode, tes, atau CLAUDE.md", () => {
+  it("teks lama tidak dikutip lagi di kode atau tes", () => {
     const lama = "Foto dan isi kasus dikirim ke layanan AI Google";
-    for (const p of ["src/lib/pesan-ai.ts", "tests/tahap7a.test.mts", "CLAUDE.md", "src/components/ruang-sidang/pemeriksaan-ai.tsx"]) {
+    for (const p of ["src/lib/pesan-ai.ts", "tests/tahap7a.test.mts", "src/components/ruang-sidang/pemeriksaan-ai.tsx"]) {
       assert.ok(!baca(p).includes(lama), p);
     }
   });
+
+  // CLAUDE.md adalah catatan lokal yang diabaikan Git, jadi tidak ada di clone repositori.
+  const adaClaudeMd = existsSync(new URL("../CLAUDE.md", import.meta.url));
+  it(
+    "teks lama tidak dikutip lagi di CLAUDE.md",
+    { skip: adaClaudeMd ? false : "CLAUDE.md tidak ada (berkas lokal yang diabaikan Git, tidak ikut di clone)" },
+    () => {
+      assert.ok(!baca("CLAUDE.md").includes("Foto dan isi kasus dikirim ke layanan AI Google"));
+    },
+  );
 });
 
 describe("dialog penutup di ponsel", () => {

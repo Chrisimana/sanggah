@@ -3,6 +3,7 @@
  * Mencakup pemuat dan pemisahan kunci, penilaian, anggaran, berhenti rapi, lanjutan, aturan ulang, dan laporan.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -329,12 +330,13 @@ test("laporan versi akhir: tabel per kasus, catatan bukan ukuran akurasi umum, j
 
 test("bahan beku: sha256 tetap untuk isi yang sama dan berubah bila sumber berubah; tanpa rahasia", () => {
   const env = { GEMINI_MODEL_FOTO_CADANGAN: "gemini-3.6-flash", GEMINI_API_KEY: "rahasia-jangan-tampil" };
-  const berkas = "uji-ai/kasus-uji-final/kasus-uji.json";
+  // Berkas kasus tiruan yang ikut di repositori; kasus uji asli ada di uji-ai/ (arsip lokal yang diabaikan Git).
+  const berkas = "tests/data/kasus-uji-tiruan/kasus-uji.json";
   const bahan = bahanBekuAkhir(env, berkas);
   assert.equal(hashBekuAkhir(env, berkas), hashBekuAkhir(env, berkas));
   assert.ok(!bahan.includes("rahasia-jangan-tampil"));
   assert.match(bahan, /"kunciGeminiAda": true/);
-  assert.match(bahan, /7aa7af638f2fd40df107a1a084114477ce81962ca9a9dfd2722d6db30ed45b19/);
+  assert.ok(bahan.includes(`(sha256 ${createHash("sha256").update(readFileSync(berkas)).digest("hex")})`));
   for (const f of ["src/lib/agen/pemanggil.ts", "src/data/aturan-shopee.ts", "scripts/uji-kasus/putaran.ts"]) assert.ok(berkasSumberBeku().includes(f));
   assert.notEqual(hashBekuAkhir({ ...env, GEMINI_MODEL_FOTO_CADANGAN: "" }, berkas), hashBekuAkhir(env, berkas));
 });

@@ -260,8 +260,8 @@ describe("arah temuan dihitung kode", () => {
 
 describe("validasi pembaca foto", () => {
   it("menolak jawaban flash-lite tahap 3 (bagian tidak terlihat dicatat lagi sebagai perubahan kondisi)", () => {
-    const mentah = JSON.parse(readFileSync("uji-ai/2026-12-22_tahap3_hasil-mentah.json", "utf8"));
-    const salah = mentah.percobaan.find((p: { model: string; uji: string }) => p.model === "gemini-3.5-flash-lite" && p.uji === "uji2");
+    // Salinan satu jawaban dari arsip uji tahap 3 (uji-ai/ tidak ikut di repositori).
+    const salah = JSON.parse(readFileSync("tests/data/tahap3-flash-lite-uji2.json", "utf8")) as { teks_mentah: string };
     // Jawaban tahap 3 dibuat sebelum ada penilaian identitas (7E): bidang identitas ditambahkan kosong agar aturan
     // kondisi tetap diuji.
     const teks = JSON.stringify({ ...JSON.parse(salah.teks_mentah), identitas: [], perbedaan_barang: [] });
@@ -543,9 +543,17 @@ describe("klien Gemini (fetch tiruan, tanpa jaringan)", () => {
   const permintaan: PermintaanModel = { model: "m", contents: [{ role: "user", parts: [{ text: "x" }] }], config: {} };
   it("batas waktu tetap berlaku walau fetch mengabaikan sinyal pembatalan", async () => {
     const klien = buatKlienGemini("kunci-palsu", { fetch: () => new Promise<Response>(() => {}) });
-    const mulai = Date.now();
-    await assert.rejects(klien.kirim(permintaan, AbortSignal.timeout(300)), (e) => e instanceof GalatModel && e.jenis === "batas_waktu");
-    assert.ok(Date.now() - mulai < 3_000);
+    // Timer AbortSignal.timeout tidak menahan event loop, dan fetch tiruan ini tidak pernah selesai. Tanpa timer biasa,
+    // Node 22 menganggap event loop sudah kosong dan membatalkan tes ("Promise resolution is still pending"). Di server
+    // event loop selalu punya pekerjaan lain, jadi penahan ini hanya untuk tes.
+    const penahan = setInterval(() => {}, 1_000);
+    try {
+      const mulai = Date.now();
+      await assert.rejects(klien.kirim(permintaan, AbortSignal.timeout(300)), (e) => e instanceof GalatModel && e.jenis === "batas_waktu");
+      assert.ok(Date.now() - mulai < 3_000);
+    } finally {
+      clearInterval(penahan);
+    }
   });
   it("jawaban function call dibaca tanpa peringatan SDK di log", async () => {
     const isi = {

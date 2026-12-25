@@ -1,6 +1,6 @@
 /**
  * Uji tiruan Pembela, Penguji, saran akhir, dan perbaikan tahap 4. Tidak memanggil Google, database, atau storage.
- * Masukan memakai hasil pemeriksaan asli yang disalin ke uji-ai (uji1, uji2, uji3).
+ * Masukan memakai hasil pemeriksaan asli (uji1, uji2, uji3), disalin dari arsip uji ke tests/data/tahap5-masukan-argumen.json.
  *   npm test
  */
 import assert from "node:assert/strict";
@@ -44,7 +44,7 @@ import { sisaWaktu } from "../src/lib/waktu";
 import { pisahIsiBantahan, susunIsiBantahan } from "../src/lib/isi-bantahan";
 import { MENIT_MACET, STATUS_PEMERIKSAAN_AKTIF, sudahMacet } from "../src/lib/status-pemeriksaan";
 
-// ---------- Masukan asli dari uji-ai ----------
+// ---------- Masukan asli (salinan di tests/data) ----------
 
 interface BarisMasukan {
   nama: string;
@@ -60,7 +60,7 @@ interface BarisMasukan {
 const STATUS: Record<string, StatusSyarat> = { terpenuhi: "Terpenuhi", kurang: "Kurang", tidak_jelas: "Tidak jelas" };
 const KEKUATAN = { kuat: "Kuat", perlu_bukti: "Perlu bukti", lemah: "Lemah" } as const;
 
-const FILE = JSON.parse(readFileSync("uji-ai/2026-12-22_tahap5_masukan-argumen.json", "utf8")) as { kasus: BarisMasukan[] };
+const FILE = JSON.parse(readFileSync("tests/data/tahap5-masukan-argumen.json", "utf8")) as { kasus: BarisMasukan[] };
 
 function keMasukan(b: BarisMasukan, klaimSeller: string | null = null): MasukanArgumen {
   return {

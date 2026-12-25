@@ -1,0 +1,283 @@
+{
+  "keterangan": "Bentuk 10 kasus uji model cadangan tanpa foto dan tanpa alasan kunci: kode, kategori, jumlah, nomor dan jenis foto, serta arah yang diterima kunci. Isi foto diganti data pengganti di tes. Dipakai tests/uji-cadangan.test.mts untuk menguji pelaksana dan penilai skrip uji.",
+  "kasus": [
+    {
+      "kode": "K01",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 4,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K02",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K03",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K04",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 4,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K05",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K06",
+      "kategori": "jumlah-dana-salah",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K07",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K08",
+      "kategori": "berbeda-dipakai",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K09",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "barang_retur",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 3,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    },
+    {
+      "kode": "K10",
+      "kategori": "tidak-lengkap",
+      "jumlah": 1,
+      "foto": [
+        {
+          "nomor": 1,
+          "jenis": "packing",
+          "tipeKonten": "image/jpeg"
+        },
+        {
+          "nomor": 2,
+          "jenis": "label_resi",
+          "tipeKonten": "image/jpeg"
+        }
+      ]
+    }
+  ],
+  "kunci": [
+    {
+      "kode": "K01",
+      "arah": [
+        "mendukung"
+      ]
+    },
+    {
+      "kode": "K02",
+      "arah": [
+        "mendukung"
+      ]
+    },
+    {
+      "kode": "K03",
+      "arah": [
+        "bertentangan"
+      ]
+    },
+    {
+      "kode": "K04",
+      "arah": [
+        "bertentangan"
+      ]
+    },
+    {
+      "kode": "K05",
+      "arah": [
+        "belum_pasti"
+      ]
+    },
+    {
+      "kode": "K06",
+      "arah": [
+        "mendukung"
+      ]
+    },
+    {
+      "kode": "K07",
+      "arah": [
+        "mendukung",
+        "belum_pasti"
+      ]
+    },
+    {
+      "kode": "K08",
+      "arah": [
+        "mendukung"
+      ]
+    },
+    {
+      "kode": "K09",
+      "arah": [
+        "bertentangan"
+      ]
+    },
+    {
+      "kode": "K10",
+      "arah": [
+        "belum_pasti"
+      ]
+    }
+  ]
+}

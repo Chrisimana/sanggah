@@ -3,12 +3,13 @@
  * - Label kasus dan berkas: kasus contoh asli berbeda dari simulasi; pemanggilan lama (satu argumen) tidak berubah.
  * - Skema database uji hanya di luar produksi, dengan nama yang dicek ketat.
  * - Berkas yang disusun (foto statis, src/data/kasus-asli.ts, SQL data dan SQL mundur) sama persis dengan yang disusun
- *   ulang dari salinan hasil uji yang dipatok sha256, jadi tidak ada yang diubah tangan.
+ *   ulang dari salinan hasil uji yang dipatok sha256, jadi tidak ada yang diubah tangan. Perbandingan ini dilewati bila
+ *   arsip uji-ai/ tidak ada (clone repositori); pemeriksaan pada berkas yang ikut di repositori tetap berjalan.
  * - SQL data hanya INSERT dengan guard; SQL mundur hanya menghapus tiga kasus contoh asli.
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { CATATAN_TIM_CADANGAN, KASUS_ASLI, kasusAsliDariSlug } from "../src/data/kasus-asli";
 import { skemaUjiDariEnv } from "../src/db/klien";
@@ -25,7 +26,7 @@ import {
 import { BERKAS_CUPLIKAN, BERKAS_DATA, BERKAS_SQL_ISI, BERKAS_SQL_MUNDUR, isiBerkasCuplikan, isiBerkasData, susunSemua, ukuranWebp } from "../scripts/db-contoh-asli.mjs";
 import { CUPLIKAN_BERANDA } from "../src/data/cuplikan-beranda";
 import { pisahIsiBantahan } from "../src/lib/isi-bantahan";
-import { KEPALA_SQL_ISI, KEPALA_SQL_MUNDUR, sqlIsi, sqlMundur } from "../scripts/contoh-asli/susun";
+import { KEPALA_SQL_ISI, KEPALA_SQL_MUNDUR, SUMBER_ASLI, sqlIsi, sqlMundur } from "../scripts/contoh-asli/susun";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 /** Nilai kolom tersusun: polos, atau dibungkus dengan tipenya ({ j, v }). */
@@ -64,9 +65,22 @@ describe("skema database uji", () => {
   });
 });
 
-describe("kasus contoh asli: berkas tersusun", () => {
-  const kasus = susunSemua();
+// Salinan hasil uji di uji-ai/ adalah arsip lokal yang diabaikan Git, jadi tidak ada di clone repositori. Tanpa arsip,
+// hanya perbandingan dengan susunan ulang dari sumber yang dilewati; berkas yang ikut di repositori tetap diperiksa.
+const ARSIP_ADA = SUMBER_ASLI.every((s) => existsSync(`${s.salinan}.json`) && existsSync(`${s.salinan}.mhtml`));
+const LEWATI_TANPA_ARSIP = ARSIP_ADA ? false : "arsip salinan hasil uji (uji-ai/) tidak ada: berkas lokal yang diabaikan Git, tidak ikut di clone";
+let susunan: ReturnType<typeof susunSemua> | null = null;
+const kasusSumber = () => (susunan ??= susunSemua());
+/** Isi SQL di antara kepala, BEGIN, dan COMMIT pada berkas yang ikut di repositori. */
+function badanSql(berkas: string, awal: string, akhir: string): string {
+  const t = readFileSync(berkas, "utf8");
+  assert.ok(t.startsWith(awal), `${berkas}: kepala berbeda`);
+  assert.ok(t.endsWith(akhir), `${berkas}: penutup berbeda`);
+  return t.slice(awal.length, t.length - akhir.length);
+}
+const teksSql = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
+describe("kasus contoh asli: berkas tersusun", () => {
   it("tiga kasus dengan slug dan judul yang disetujui, tanpa kode K", () => {
     assert.deepEqual(
       KASUS_ASLI.map((k) => [k.slug, k.judul]),
@@ -94,14 +108,16 @@ describe("kasus contoh asli: berkas tersusun", () => {
     }
   });
 
-  it("berkas data dan SQL sama persis dengan susunan ulang dari salinan hasil uji", () => {
+  it("berkas data dan SQL sama persis dengan susunan ulang dari salinan hasil uji", { skip: LEWATI_TANPA_ARSIP }, () => {
+    const kasus = kasusSumber();
     assert.equal(readFileSync(BERKAS_DATA, "utf8"), isiBerkasData(kasus));
     assert.equal(readFileSync(BERKAS_SQL_ISI, "utf8"), `${KEPALA_SQL_ISI}\nBEGIN;\n\n${sqlIsi(kasus)}\nCOMMIT;\n`);
     assert.equal(readFileSync(BERKAS_SQL_MUNDUR, "utf8"), `${KEPALA_SQL_MUNDUR}\nBEGIN;\n${sqlMundur(kasus)}COMMIT;\n`);
   });
 
-  it("SQL data hanya INSERT dengan guard; SQL mundur hanya menghapus kasus contoh asli", () => {
-    const isi = sqlIsi(kasus);
+  it("SQL data hanya INSERT dengan guard, tanpa kunci bucket; SQL mundur hanya menghapus kasus contoh asli", () => {
+    // Diperiksa pada berkas yang ikut di repositori, jadi tetap berjalan tanpa arsip uji.
+    const isi = badanSql(BERKAS_SQL_ISI, `${KEPALA_SQL_ISI}\nBEGIN;\n\n`, "\nCOMMIT;\n");
     assert.match(isi, /RAISE EXCEPTION 'Kasus contoh asli sudah ada/);
     const perintah = isi
       .split(/;\s*\n/)
@@ -110,14 +126,15 @@ describe("kasus contoh asli: berkas tersusun", () => {
       .map((s) => s.split(/\s+/)[0].toUpperCase());
     assert.ok(perintah.every((p) => p === "INSERT" || p === "DO" || p === "END"), [...new Set(perintah)].join(","));
     assert.ok(!/\b(UPDATE|DELETE|DROP|TRUNCATE|ALTER)\b/.test(isi.replace(/'(?:[^']|'')*'/g, "''")));
+    assert.ok(!/'(bukti|tmp)\//.test(isi), "kunci objek bucket tidak boleh ada di data contoh");
     assert.equal(
-      sqlMundur(kasus).trim(),
+      badanSql(BERKAS_SQL_MUNDUR, `${KEPALA_SQL_MUNDUR}\nBEGIN;\n`, "COMMIT;\n").trim(),
       "DELETE FROM kasus WHERE contoh AND jenis_contoh = 'asli' AND slug IN ('tutup-botol-hilang', 'tutup-botol-terlepas', 'botol-berbeda');",
     );
   });
 
-  it("pemeriksaan asli tanpa sesi, selesai, bertanda hasil contoh asli; foto tanpa kunci bucket", () => {
-    for (const k of kasus) {
+  it("pemeriksaan asli tanpa sesi, selesai, bertanda hasil contoh asli; foto tanpa kunci bucket", { skip: LEWATI_TANPA_ARSIP }, () => {
+    for (const k of kasusSumber()) {
       const p = k.baris.filter((b) => b.tabel === "pemeriksaan");
       assert.equal(p.length, 1);
       assert.equal(nilai(p[0].kolom.sesi_id), null);
@@ -133,16 +150,20 @@ describe("kasus contoh asli: berkas tersusun", () => {
 });
 
 describe("8B: cuplikan beranda dan teks contoh", () => {
-  const kasus = susunSemua();
-  it("cuplikan beranda sama persis dengan susunan ulang dari sumber", () => {
-    assert.equal(readFileSync(BERKAS_CUPLIKAN, "utf8"), isiBerkasCuplikan(kasus));
+  it("cuplikan beranda sama persis dengan susunan ulang dari sumber", { skip: LEWATI_TANPA_ARSIP }, () => {
+    assert.equal(readFileSync(BERKAS_CUPLIKAN, "utf8"), isiBerkasCuplikan(kasusSumber()));
   });
-  it("teks Pembela dan Penguji sama dengan baris argumen sumber, tanpa disunting", () => {
-    const k = kasus.find((x) => x.sumber.slug === CUPLIKAN_BERANDA.slug)!;
+  it("teks Pembela dan Penguji sama dengan baris argumen sumber, tanpa disunting", { skip: LEWATI_TANPA_ARSIP }, () => {
+    const k = kasusSumber().find((x) => x.sumber.slug === CUPLIKAN_BERANDA.slug)!;
     const argumen = k.baris.filter((b) => b.tabel === "argumen").map((b) => b.kolom);
     const isi = (pihak: string) => argumen.find((a) => nilai(a.pihak) === pihak && nilai(a.kode) === "P1")!.isi;
     assert.equal(CUPLIKAN_BERANDA.pembela.isi, nilai(isi("pembela")));
     assert.equal(CUPLIKAN_BERANDA.penguji.isi, nilai(isi("penguji")));
+  });
+  it("teks Pembela dan Penguji di cuplikan sama dengan isi SQL data contoh asli", () => {
+    const sqlData = readFileSync(BERKAS_SQL_ISI, "utf8");
+    assert.ok(sqlData.includes(teksSql(CUPLIKAN_BERANDA.pembela.isi)), "teks Pembela tidak ada di SQL data");
+    assert.ok(sqlData.includes(teksSql(CUPLIKAN_BERANDA.penguji.isi)), "teks Penguji tidak ada di SQL data");
     const b = pisahIsiBantahan(CUPLIKAN_BERANDA.penguji.isi);
     assert.ok(b.celah && b.penilaian && b.celah.length > 20 && b.penilaian.length > 20);
     assert.equal(CUPLIKAN_BERANDA.judul, "Tutup dan sedotan botol tidak kembali");

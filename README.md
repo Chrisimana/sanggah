@@ -44,7 +44,7 @@ Nama Tim: Demi Porto
 - **Unggah bukti.** Ada empat jenis foto: foto packing, label resi, klaim pembeli, dan barang retur. Paling banyak 6 foto per kasus, JPEG atau WebP, maksimal 2 MB, dan sisi terpanjang 1600 px. Server memeriksa isi berkas, bukan nama berkasnya, dan menolak foto yang masih membawa metadata EXIF atau XMP. Setiap foto diberi nomor bukti tetap (B1, B2, B3, dan seterusnya).
 - **Periksa bukti.** Pemeriksaan AI berjalan di server. Selama berjalan, layar menampilkan langkah yang sedang dikerjakan dan lama berjalannya. Halaman boleh ditutup lalu dibuka lagi. Bila layanan AI sibuk di tengah jalan, tombol "Lanjutkan pemeriksaan" atau "Lanjutkan uji argumen" bisa dipakai satu kali.
 - **Ruang sidang.** Satu halaman berisi tiga panel: bukti, hasil pemeriksaan, dan keputusan. Saat seller memilih argumen atau syarat, bukti yang dirujuk ikut disorot.
-- **Keputusan seller.** Seller bisa memilih "Setujui banding" (memilih argumen dan mengubah kalimatnya), "Ubah penilaian", atau "Tolak banding", lalu membatalkannya. Setiap keputusan disimpan sebagai catatan baru. Hasil sistem tidak pernah ditimpa.
+- **Keputusan seller.** Seller bisa memilih "Setujui" (memilih argumen dan mengubah kalimatnya, lalu "Setujui banding"), "Ubah penilaian" (lalu "Simpan penilaian"), atau "Tolak" (lalu "Tolak banding"). Keputusan bisa dibatalkan dengan "Batalkan keputusan". Setiap keputusan disimpan sebagai catatan baru. Hasil sistem tidak pernah ditimpa.
 - **Berkas banding.** Teks banding disusun kode dari argumen yang disetujui. Berkas bisa dicetak lewat browser (termasuk simpan sebagai PDF) atau teksnya disalin.
 - **Riwayat.** Setiap kasus punya catatan langkah agen, keputusan, dan perubahan bukti.
 - **Hapus kasus sekarang.** Seller bisa menghapus kasus beserta fotonya tanpa menunggu 48 jam, kecuali saat pemeriksaan AI sedang berjalan.
@@ -331,12 +331,22 @@ npm test            # tes tanpa jaringan di tests/
 npm run build       # build produksi
 ```
 
+Keempat perintah ini tidak butuh `.env.local`. Tanpa `STORAGE_ENDPOINT` saat build, CSP mengizinkan gambar dan koneksi ke semua alamat `https:`, bukan hanya origin bucket. Di clone repositori, 8 tes dilewati dengan alasan tertulis di keluaran. Tes itu memeriksa arsip uji lokal (`uji-ai/`) dan catatan lokal `CLAUDE.md`, yang sengaja tidak ikut di repositori. Data yang dibutuhkan tes lain sudah disalin ke `tests/data/`.
+
+Uji skrip 10 kasus tanpa jaringan, memakai berkas kasus tiruan yang ikut di repositori:
+
+```bash
+npm run uji:kasus -- --cek --berkas tests/data/kasus-uji-tiruan/kasus-uji.json
+npm run uji:kasus -- --tiruan --berkas tests/data/kasus-uji-tiruan/kasus-uji.json --keluar ../hasil-uji-tiruan
+```
+
+Berkas 10 kasus uji asli tidak ada di repositori ini.
+
 Uji tambahan (memakai database dan bucket dari `.env.local`, tanpa Google):
 
 - `npm run uji:tampilan`: uji browser. Butuh server dev yang berjalan di port 3000 dengan `SANGGAH_AI_TIRUAN=1`. Skrip membuat kasus uji sendiri lalu menghapusnya.
 - `npm run uji:contoh-asli`: menjalankan server dev sendiri di port 3100 dengan skema database sementara, lalu menghapusnya.
 - `npm run uji:batas`: uji kuota dan batas serentak di skema database sementara.
-- `npm run uji:kasus -- --cek` atau `npm run uji:kasus -- --tiruan`: menguji skrip uji 10 kasus tanpa jaringan. Berkas kasus ujinya tidak ada di repositori ini.
 
 # Usage Example
 
@@ -345,8 +355,8 @@ Uji tambahan (memakai database dan bucket dari `.env.local`, tanpa Google):
 1. Buka kasus contoh asli [Tutup dan sedotan botol tidak kembali](https://sanggah.vercel.app/kasus/tutup-botol-hilang).
 2. Di panel bukti, lihat foto B1 sampai B4. Di panel pemeriksaan, baca langkah agen, status setiap syarat, dan kekuatan kasus.
 3. Baca argumen Pembela dan bantahan Penguji. Setiap bantahan punya status (bertahan, lemah, atau gugur), celah, dan penilaian.
-4. Di panel keputusan, pilih argumen dan ubah kalimatnya bila perlu, lalu klik "Setujui banding". Bisa juga "Ubah penilaian" atau "Tolak banding".
-5. Klik "Buka berkas banding". Berkas bisa dicetak atau teksnya disalin.
+4. Di panel keputusan, klik "Setujui", pilih argumen dan ubah kalimatnya bila perlu, lalu klik "Setujui banding". Bisa juga "Ubah penilaian" atau "Tolak".
+5. Klik "Buka berkas banding". Berkas bisa dicetak lewat "Cetak berkas" atau teksnya disalin lewat "Salin teks banding".
 
 Kasus contoh tidak memakai kuota AI. Keputusan Anda hanya terlihat di sesi Anda.
 
@@ -356,8 +366,8 @@ Kasus contoh tidak memakai kuota AI. Keputusan Anda hanya terlihat di sesi Anda.
 
 ### Jalur lengkap (memakai kuota AI)
 
-1. Klik "Buat kasus baru". Isi data pesanan, centang pernyataan data, lalu klik "Buat kasus".
-2. Tambahkan foto. Di alat penutup, tutup data pribadi pembeli. Untuk label resi, buka hanya bagian nomor resi. Lalu unggah.
+1. Klik "Buat kasus baru". Isi data pesanan, centang pernyataan data, lalu klik "Simpan kasus".
+2. Pilih jenis foto, lalu klik "Pilih foto". Di alat penutup, tutup data pribadi pembeli. Untuk label resi, buka hanya bagian nomor resi. Klik "Lihat hasil", lalu "Unggah foto ini".
 3. Di Ruang sidang, centang persetujuan pengiriman ke layanan AI Google, lalu klik "Periksa bukti". Pemeriksaan biasanya selesai dalam 1 sampai 4 menit.
 4. Baca hasilnya, lalu putuskan dan buka berkas banding seperti di jalur cepat.
 
