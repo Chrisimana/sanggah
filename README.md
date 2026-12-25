@@ -30,7 +30,7 @@ Karya untuk Tech League 2026, kategori Software Development, GDG on Campus IPB.
 Nama Tim: Demi Porto
 | Nama | Peran |
 |---|---|
-| Christian Imanuel Admojo | Ketua, [PERAN] |
+| Christian Imanuel Admojo | Ketua, perancangan produk, pengembangan aplikasi dan agen AI dengan Claude Code, serta deployment |
 | Ahmad Rafi Rafif | [PERAN] |
 
 
