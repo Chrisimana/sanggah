@@ -162,8 +162,7 @@ describe("7D 2: nomor langkah Riwayat sama dengan Ruang sidang", () => {
     ];
     const n = nomorLangkahTampil(baris);
     assert.deepEqual([...n], [["a", 1], ["b", 2], ["c", 3], ["d", 2], ["e", 3]]);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tampil = gabungLangkahUlang(baris as any);
+    const tampil = gabungLangkahUlang(baris as unknown as Parameters<typeof gabungLangkahUlang>[0]);
     assert.deepEqual(tampil.map((t) => [t.alat, t.urutan]), [["susun_rencana", 1], ["susun_argumen", 2], ["uji_argumen", 3]]);
   });
 });

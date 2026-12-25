@@ -36,7 +36,7 @@ export default async function GambarPratinjau() {
             color: "#1D2421",
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {/* eslint-disable-next-line @next/next/no-img-element -- ImageResponse hanya menerima <img>, bukan next/image */}
           <img src={src} width={760} height={198} alt="" />
           <div style={{ marginTop: 36, fontSize: 38, lineHeight: 1.3 }}>
             Periksa bukti banding retur terhadap syarat, lalu lihat celahnya lebih dulu.

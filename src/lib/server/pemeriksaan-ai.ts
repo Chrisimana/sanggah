@@ -924,11 +924,6 @@ export async function lanjutkanPemeriksaan(sesiId: string, alamat: string): Prom
   }
 }
 
-/** Nama lama, dipertahankan untuk pemanggil yang hanya melanjutkan uji argumen. */
-export async function lanjutkanUjiArgumen(sesiId: string, alamat: string): Promise<string> {
-  return (await lanjutkanPemeriksaan(sesiId, alamat)).id;
-}
-
 /** Dijalankan di latar belakang (after). Tidak pernah melempar galat. */
 export async function jalankanLanjutanArgumen(pemeriksaanId: string): Promise<void> {
   const cfg = konfigurasiDariEnv(process.env);

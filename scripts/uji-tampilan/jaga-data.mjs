@@ -16,6 +16,11 @@ export async function buatPenjagaData(proyek) {
   return {
     jumlahAwal: awal.length,
     jumlahKedaluwarsa: awal.filter((k) => k.kedaluwarsa).length,
+    /** Kueri HANYA BACA untuk uji (dipakai uji hak akses): selain satu SELECT ditolak. */
+    async baca(kueri, param = []) {
+      if (!/^\s*SELECT\b/i.test(kueri) || kueri.includes(";")) throw new Error("hanya SELECT");
+      return sql.query(kueri, param);
+    },
     async periksa() {
       const ids = new Set((await sql.query("SELECT id::text AS id FROM kasus WHERE NOT contoh")).map((k) => k.id));
       const hilang = awal.filter((k) => !ids.has(k.id));

@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { ringkasGalatLog } from "@/lib/ringkas-galat";
 
 /*
  * Bagian galat tanpa ketergantungan Next (bisa dipakai skrip uji). galat.ts mengekspor ulang semuanya.
@@ -24,7 +25,6 @@ export const PESAN_DB_TIDAK_TERSEDIA =
 /** Catat galat di log server dengan kode kejadian; jangan pernah kirim isi galat mentah ke pengguna. */
 export function catatGalat(konteks: string, e: unknown): string {
   const kode = randomBytes(4).toString("hex");
-  const ringkas = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-  console.error(`[sanggah] ${konteks} kode=${kode} ${ringkas}`);
+  console.error(`[sanggah] ${konteks} kode=${kode} ${ringkasGalatLog(e)}`);
   return kode;
 }

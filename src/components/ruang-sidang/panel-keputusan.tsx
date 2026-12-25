@@ -21,6 +21,8 @@ import { PenyuntingArgumen, type PilihanArgumen } from "./penyunting-argumen";
 type Mode = null | "setujui" | "ubah" | "tolak";
 type Aksi = "setujui" | "ubah" | "tolak" | "batal";
 
+const PESAN_KONEKSI_PUTUS = "Koneksi terputus sebelum keputusan terkirim. Periksa internet Anda, lalu tekan tombolnya lagi.";
+
 const PESAN_SUKSES: Record<Aksi, string> = {
   setujui: "Disetujui. Berkas banding siap dibuka. Tercatat di riwayat.",
   ubah: "Penilaian Anda disimpan. Penilaian sistem tidak berubah. Tercatat di riwayat.",
@@ -164,6 +166,8 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
     const kunciKirim = kunci.current ?? kunciBaru();
     kunci.current = kunciKirim;
     mulai(async () => {
+      // Jaringan putus: pesan di panel, bukan halaman galat. Kunci kiriman dipertahankan, jadi mengulang tidak
+      // membuat keputusan ganda bila kiriman pertama ternyata sudah sampai.
       const r = await putuskan({
         kasus: kasus.id,
         pemeriksaanId,
@@ -179,7 +183,7 @@ export function PanelKeputusan({ kasus }: { kasus: Kasus }) {
               })),
             }
           : {}),
-      });
+      }).catch(() => ({ ok: false as const, pesan: PESAN_KONEKSI_PUTUS, muatUlang: false }));
       if (!r.ok) {
         setPesan({ teks: r.pesan, galat: true });
         if (r.muatUlang) {

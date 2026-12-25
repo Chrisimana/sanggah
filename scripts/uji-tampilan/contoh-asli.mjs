@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
 import { rata, teksAiKasus } from "./teks-ai.mjs";
+import { pantauCsp } from "./pantau-csp.mjs";
 import { buatPenghapusObjek, buatSkemaUji, bukaDb, daftarSkemaUji, hapusSkemaUji, kunciObjekSkema } from "./skema-uji.mjs";
 
 const PROYEK = fileURLToPath(new URL("../..", import.meta.url));
@@ -157,6 +158,8 @@ try {
 
   browser = await puppeteer.launch({ executablePath: opsi.edge, headless: true, args: ["--no-first-run"] });
   const galatJs = [];
+  const galatCsp = [];
+  pantauCsp(browser, galatCsp);
   const halaman = async () => {
     const ktk = await browser.createBrowserContext();
     const p = await ktk.newPage();
@@ -362,6 +365,7 @@ try {
   cek("salinan dihapus pemiliknya: 200, foto di bucket hilang, kasus contoh tetap", hapus === 200 && kunciSalinan.length === 4 && masihAda.every((x) => !x) && (await jumlahSalinan()) === 0);
 
   cek("tanpa galat JavaScript di halaman", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));
+  cek("tanpa pelanggaran Content-Security-Policy (foto, salin, cetak)", galatCsp.length === 0, galatCsp.slice(0, 3).join(" | "));
   cek("server dev uji memakai skema uji", readFileSync(`${T}/server-dev.log`, "utf8").includes(`memakai skema database uji ${SKEMA}`));
   cek("selama uji: isi kasus asli di public tidak berubah, tanpa salinan baru di public", JSON.stringify(await publikSidik()) === JSON.stringify(sidikAwal));
 } catch (e) {

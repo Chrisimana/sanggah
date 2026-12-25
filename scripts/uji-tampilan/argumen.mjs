@@ -7,6 +7,8 @@
 // Kasus uji dicatat ke pembersih begitu terbuat dan dihapus di akhir uji.
 
 import { idKasusDariUrl } from "./pembersih.mjs";
+import { cariSpasiHilang } from "./spasi-teks.mjs";
+import { cariMasalahA11y } from "./a11y-dasar.mjs";
 
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 const SEKSI = 'section[aria-labelledby="judul-periksa"]';
@@ -162,6 +164,10 @@ export async function ujiArgumen(c) {
       }
       const tombolKirim = await page.$eval(`${PUTUSAN} form button[type=submit]`, (b) => b.textContent.trim());
       cek(`${pt.w}: tombol kirim menyebut jumlah argumen yang dicentang`, tombolKirim.includes(`dengan ${pt.harap.length} argumen`), tombolKirim);
+      const spasiRuang = await page.evaluate(`(${cariSpasiHilang.toString()})()`);
+      const a11y = await page.evaluate(`(${cariMasalahA11y.toString()})()`);
+      cek(`${pt.w}: formulir Setujui dan argumen lolos aksesibilitas dasar`, a11y.length === 0, a11y.slice(0, 3).map((m) => `${m.jenis}: ${m.info}`).join(" ; "));
+      cek(`${pt.w}: Ruang sidang dengan argumen tanpa kata yang menempel`, spasiRuang.length === 0, spasiRuang.slice(0, 3).map((x) => `${x.kiri}|${x.kanan}`).join(" ; "));
       await page.screenshot({ path: `${T}/argumen-setujui-${pt.w}.png` });
       await page.$eval(`${PUTUSAN} form button[type=submit]`, (b) => b.click());
       await page.waitForFunction((sel) => document.querySelector(sel)?.innerText.includes("Disetujui seller"), { timeout: 60_000 }, PUTUSAN);
@@ -180,6 +186,8 @@ export async function ujiArgumen(c) {
         };
       });
       const semua = b.argumen.join("\n");
+      const spasiBerkas = await page.evaluate(`(${cariSpasiHilang.toString()})()`);
+      cek(`${pt.w}: berkas banding tanpa kata yang menempel`, spasiBerkas.length === 0, spasiBerkas.slice(0, 3).map((x) => `${x.kiri}|${x.kanan}`).join(" ; "));
       cek(`${pt.w}: berkas memuat ${pt.harap.length} argumen yang dicentang`, b.argumen.length === pt.harap.length, `${b.argumen.length} argumen`);
       cek(`${pt.w}: berkas memakai kalimat seller untuk P1`, semua.includes(TEKS_P1));
       if (pt.harap.includes("P2")) cek(`${pt.w}: berkas memakai kalimat seller untuk P2`, semua.includes(TEKS_P2));

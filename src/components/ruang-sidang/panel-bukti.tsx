@@ -227,8 +227,9 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
         <summary className="cursor-pointer list-none">
           <h3 className="inline text-sedang">
             Data pesanan
-            <span aria-hidden className="ml-2 font-sans text-kecil font-normal text-tinta-lembut underline group-open:hidden">Tampilkan</span>
-            <span aria-hidden className="ml-2 hidden font-sans text-kecil font-normal text-tinta-lembut underline group-open:inline">Lipat</span>
+            {" "}
+            <span aria-hidden className="ml-1 font-sans text-kecil font-normal text-tinta-lembut underline group-open:hidden">Tampilkan</span>{" "}
+            <span aria-hidden className="ml-1 hidden font-sans text-kecil font-normal text-tinta-lembut underline group-open:inline">Lipat</span>
           </h3>
         </summary>
         <dl className="mt-2 text-kecil">
@@ -263,8 +264,9 @@ export function PanelBukti({ kasus, milikSaya }: { kasus: Kasus; milikSaya: bool
         <summary className="cursor-pointer list-none">
           <h3 className="inline text-sedang">
             Chat dengan pembeli <span className="angka font-normal text-tinta-lembut">({kasus.chat.length})</span>
-            <span aria-hidden className="ml-2 font-sans text-kecil font-normal text-tinta-lembut underline group-open:hidden">Tampilkan</span>
-            <span aria-hidden className="ml-2 hidden font-sans text-kecil font-normal text-tinta-lembut underline group-open:inline">Lipat</span>
+            {" "}
+            <span aria-hidden className="ml-1 font-sans text-kecil font-normal text-tinta-lembut underline group-open:hidden">Tampilkan</span>{" "}
+            <span aria-hidden className="ml-1 hidden font-sans text-kecil font-normal text-tinta-lembut underline group-open:inline">Lipat</span>
           </h3>
         </summary>
         {kasus.chat.length === 0 && <p className="mt-2 text-kecil text-tinta-lembut">Tidak ada chat yang dicatat.</p>}

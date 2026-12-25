@@ -80,10 +80,10 @@ function CuplikanKasus() {
           </blockquote>
           <blockquote className="ml-3 border-l-4 border-dashed border-tinta-lembut pl-3 sm:ml-4" data-cuplikan-penguji>
             <p className="cap text-isi">
-              Penguji membantah {c.penguji.kode}
+              Penguji membantah {c.penguji.kode}{" "}
               <span
                 className={cn(
-                  "ml-2 border px-1.5 text-kecil",
+                  "ml-1 border px-1.5 text-kecil",
                   status === "bertahan" && "border-kuat text-kuat",
                   status === "lemah" && "border-perlu text-perlu",
                   status === "gugur" && "border-lemah text-lemah",

@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { jawabGalat, ORIGIN_DITOLAK, originSah, TANPA_SESI } from "@/lib/server/api";
+import { adalahUuid } from "@/lib/pola-id";
 import {
   jalankanPemeriksaanAi,
   mulaiPemeriksaanAi,
@@ -22,7 +23,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/kasus/[id]/peri
     // E8: kasus contoh dijawab dengan pesan khusus, juga bila pengunjung belum punya sesi.
     if (id.length <= 64) await tolakJikaKasusContoh(id);
     const sesiId = await ambilSesiId();
-    if (!sesiId || !/^[0-9a-f-]{36}$/i.test(id)) return TANPA_SESI();
+    if (!sesiId || !adalahUuid(id)) return TANPA_SESI();
     const isi = SkemaMulai.safeParse(await req.json().catch(() => null));
     if (!isi.success) {
       return NextResponse.json(
@@ -43,7 +44,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/kasus/[id]/peri
   const { id } = await ctx.params;
   try {
     const sesiId = await ambilSesiId();
-    if (!sesiId || !/^[0-9a-f-]{36}$/i.test(id)) return TANPA_SESI();
+    if (!sesiId || !adalahUuid(id)) return TANPA_SESI();
     const status = await statusPemeriksaanTerbaru(sesiId, id);
     if (!status) return TANPA_SESI();
     return NextResponse.json({ ok: true, ...status }, { headers: { "Cache-Control": "no-store" } });

@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { jawabGalat, ORIGIN_DITOLAK, originSah, TANPA_SESI } from "@/lib/server/api";
+import { adalahUuid } from "@/lib/pola-id";
 import {
   jalankanLanjutanArgumen,
   jalankanPemeriksaanAi,
@@ -21,7 +22,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/kasus/[id]/peri
   try {
     if (id.length <= 64) await tolakJikaKasusContoh(id);
     const sesiId = await ambilSesiId();
-    if (!sesiId || !/^[0-9a-f-]{36}$/i.test(id)) return TANPA_SESI();
+    if (!sesiId || !adalahUuid(id)) return TANPA_SESI();
     const l = await lanjutkanPemeriksaan(sesiId, id);
     after(() => (l.jenis === "pemeriksaan" ? jalankanPemeriksaanAi(l.id) : jalankanLanjutanArgumen(l.id)));
     return NextResponse.json({ ok: true, id: l.id, jenis: l.jenis }, { status: 202 });

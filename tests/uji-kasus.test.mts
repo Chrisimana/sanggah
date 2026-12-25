@@ -384,3 +384,12 @@ test("laporan versi akhir menampilkan argumen, Celah, Penilaian, model cadangan,
   assert.match(md, /foto\/gemini-4-hydrogen galat batas_waktu 90\.0 s/);
   assert.match(md, /"terlihat": "botol bening"/);
 });
+
+test("tahap 9: kepala laporan tiruan membedakan --tiruan (tanpa browser) dan --browser-tiruan", async () => {
+  const { p } = await putar(() => "baik", join(folder(), "progres.json"));
+  const dasar = { judul: "Uji", tiruan: true, sha256Kasus: "x", sha256Beku: null, model: { foto: "f", cadangan: null, agen: "a" }, mulai: "a", selesai: "b" };
+  const tanpa = laporanVersiAkhir(p, kasusUji(), dasar);
+  assert.match(tanpa, /Jawaban tiruan tanpa browser/);
+  assert.doesNotMatch(tanpa, /SANGGAH_AI_TIRUAN/);
+  assert.match(laporanVersiAkhir(p, kasusUji(), { ...dasar, lewatBrowser: true }), /Jawaban tiruan lewat browser\.\*\* Server dijalankan dengan SANGGAH_AI_TIRUAN=1/);
+});

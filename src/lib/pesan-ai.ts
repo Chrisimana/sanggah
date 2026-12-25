@@ -99,12 +99,6 @@ export const LABEL_ARAH_TEMUAN = {
   belum_pasti: "Belum pasti",
 } as const;
 
-export const LABEL_KUALITAS_FOTO = {
-  jelas: "Jelas",
-  kurang_jelas: "Kurang jelas",
-  tidak_terbaca: "Tidak terbaca",
-} as const;
-
 /** Identitas barang di foto retur dibanding foto awal (dihitung sistem). */
 export const LABEL_IDENTITAS = {
   sama: "Barang yang sama",

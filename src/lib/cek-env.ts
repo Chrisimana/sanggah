@@ -15,17 +15,12 @@ export const VARIABEL_WAJIB = [
   { nama: "CRON_SECRET", guna: "pembersihan terjadwal" },
 ] as const;
 
-/** Opsional: kosong berarti nilai bawaan di kode dipakai. */
-export const VARIABEL_OPSIONAL = [
-  "GEMINI_MODEL_AGEN",
-  "GEMINI_MODEL_FOTO",
-  "GEMINI_MODEL_FOTO_CADANGAN",
-  "AI_MAKS_PANGGILAN",
-  "AI_BATAS_HARIAN",
-  "AI_BATAS_PEMERIKSAAN_SESI",
-  "AI_BATAS_PEMERIKSAAN_GLOBAL",
-  "SITUS_URL",
-] as const;
+/*
+ * Opsional (kosong berarti nilai bawaan di kode dipakai; tidak diperiksa saat server mulai): GEMINI_MODEL_AGEN,
+ * GEMINI_MODEL_FOTO, GEMINI_MODEL_FOTO_CADANGAN, AI_MAKS_PANGGILAN, AI_BATAS_HARIAN, AI_BATAS_PEMERIKSAAN_SESI,
+ * AI_BATAS_PEMERIKSAAN_GLOBAL, SITUS_URL. DATABASE_URL_UNPOOLED hanya untuk migrasi (drizzle-kit) dan skrip.
+ * Hanya pengembangan (diabaikan di produksi): SANGGAH_AI_TIRUAN, SANGGAH_UJI_LOKAL, SANGGAH_DB_SKEMA_UJI.
+ */
 
 /** Pesan untuk log server. Kosong jika semua variabel wajib terisi. Tidak pernah memuat nilai variabel. */
 export function periksaVariabel(env: Record<string, string | undefined>): string[] {

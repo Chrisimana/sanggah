@@ -28,6 +28,10 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
 import { buatPenjagaData } from "./jaga-data.mjs";
+import { pantauCsp } from "./pantau-csp.mjs";
+import { cariSpasiHilang } from "./spasi-teks.mjs";
+import { cariMasalahA11y } from "./a11y-dasar.mjs";
+import { ujiAksesSesi } from "./akses-sesi.mjs";
 import { ujiArgumen } from "./argumen.mjs";
 import { ujiIdentitas } from "./identitas.mjs";
 import { ujiLanjutan } from "./lanjutan.mjs";
@@ -55,6 +59,9 @@ const cek = (n, ok, info = "") => {
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const browser = await puppeteer.launch({ executablePath: opsi.edge, headless: true, args: ["--no-first-run"] });
+/** Pelanggaran CSP dari semua halaman (diperiksa bersama galat JavaScript). */
+const galatCsp = [];
+pantauCsp(browser, galatCsp);
 const konteks = await browser.createBrowserContext();
 let page = await konteks.newPage();
 
@@ -627,6 +634,8 @@ try {
   await ujiIdentitas({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
   await ujiArgumen({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
   await ujiTanpaRetur({ browser, BASE, VP, FOTO, T, cek, pembersih, galatJs });
+  if (penjaga) await ujiAksesSesi({ browser, BASE, VP, FOTO, cek, pembersih, galatJs, q: penjaga.baca });
+  else cek("[akses] uji dua sesi butuh DATABASE_URL untuk memeriksa data A", false);
 
   await buka(`${BASE}/privasi`, { waitUntil: "networkidle2" });
   const ring = await page.$eval("[data-ringkasan-privasi]", (d) => [...d.querySelectorAll("dt")].map((x) => x.textContent.trim()));
@@ -643,6 +652,7 @@ try {
     [`/kasus/baru?kasus=${kasusId}`, "langkah-foto"],
     [`/kasus/${kasusId}`, "ruang-sidang"],
     ["/kasus/sim-0412", "kasus-contoh"],
+    ["/kasus/tutup-botol-hilang", "kasus-contoh-asli"],
     ["/kasus/sim-0412/berkas", "berkas-contoh"],
     ["/riwayat", "riwayat"],
     ["/privasi", "privasi"],
@@ -668,12 +678,18 @@ try {
         }
         return { lebarDok: document.documentElement.scrollWidth, kiri: Math.round(kiri), sisaKanan: Math.round(innerWidth - kanan) };
         });
+        // Kata yang menempel tanpa spasi sungguhan (hanya margin CSS) salah dibaca pembaca layar dan saat disalin.
+        if (w === 1440) ukur.spasiHilang = await page.evaluate(`(${cariSpasiHilang.toString()})()`);
+        // Label, nama tombol, alt gambar, satu h1, dan rujukan id: di lebar ponsel dan desktop.
+        if (w === 375 || w === 1440) ukur.a11y = await page.evaluate(`(${cariMasalahA11y.toString()})()`);
         await shot(`${w}-${n}`, true);
         return ukur;
       });
       tata.push({ w, jalur, ...r });
       if (w >= 1440) cek(`${w} ${jalur}: isi seimbang kiri-kanan`, Math.abs(r.kiri - r.sisaKanan) <= 120, `kiri ${r.kiri}, kanan ${r.sisaKanan}`);
       cek(`${w} ${jalur}: tanpa gulir samping`, r.lebarDok <= w, `${r.lebarDok}`);
+      if (r.a11y) cek(`${w} ${jalur}: aksesibilitas dasar (label, nama tombol, alt, h1, rujukan id)`, r.a11y.length === 0, r.a11y.slice(0, 3).map((m) => `${m.jenis}: ${m.info}`).join(" ; "));
+      if (r.spasiHilang) cek(`${jalur}: tidak ada kata yang menempel tanpa spasi`, r.spasiHilang.length === 0, r.spasiHilang.slice(0, 3).map((x) => `${x.kiri}|${x.kanan}`).join(" ; "));
     }
   }
   writeFileSync(`${T}/tata-letak.json`, JSON.stringify(tata, null, 2));
@@ -691,6 +707,7 @@ try {
   const sesudah = await buka(`${BASE}/kasus/${kasusId}`, { waitUntil: "domcontentloaded" });
   cek("kasus uji dihapus lewat tombol (halaman kasus memberi 404)", sesudah.status() === 404, `${sesudah.status()}`);
   cek("tanpa galat JavaScript", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));
+  cek("tanpa pelanggaran Content-Security-Policy di semua halaman (unggah, foto, cetak)", galatCsp.length === 0, galatCsp.slice(0, 3).join(" | "));
   if (penjaga) {
     const d = await penjaga.periksa();
     cek(

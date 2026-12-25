@@ -44,7 +44,8 @@ function BlokArgumen({ a, kategori }: { a: Argumen; kategori: KategoriRetur }) {
     >
       <h4 className="cap text-isi">
         {pembela ? `Pembela ${a.id}` : `Penguji membantah ${a.id}`}
-        {merujuk && <span className="ml-2 font-sans text-kecil font-normal">merujuk {terpilih}</span>}
+        {merujuk && " "}
+        {merujuk && <span className="ml-1 font-sans text-kecil font-normal">merujuk {terpilih}</span>}
       </h4>
       {!pembela && a.statusUji && (
         <p className="mt-1 text-kecil">

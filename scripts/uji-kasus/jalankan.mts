@@ -211,6 +211,7 @@ try {
     laporanVersiAkhir(progres, cek.kasus, {
       judul,
       tiruan,
+      lewatBrowser: browserTiruan,
       sha256Kasus: cek.sha256,
       sha256Beku,
       model,

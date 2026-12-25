@@ -1,12 +1,12 @@
 /**
  * Pemeriksaan isi berkas gambar di server, tanpa library.
  * - Tanda awal berkas harus cocok dengan tipe yang diklaim (JPEG atau WebP).
- * - Tidak boleh ada metadata EXIF/XMP (tempat lokasi GPS biasa disimpan).
+ * - Tidak boleh ada metadata EXIF/XMP (tempat lokasi GPS biasa disimpan) atau IPTC/Photoshop (APP13), di mana pun
+ *   sebelum data piksel: segmen sesudah SOF juga diperiksa, bukan hanya yang sebelumnya.
  * - Ukuran gambar harus terbaca dan sisi terpanjang tidak lebih dari batas.
  */
 
 export const TIPE_GAMBAR = ["image/jpeg", "image/webp"] as const;
-export type TipeGambar = (typeof TIPE_GAMBAR)[number];
 export const MAKS_BYTE_FOTO = 2 * 1024 * 1024;
 export const MAKS_SISI_FOTO = 1600;
 
@@ -24,6 +24,7 @@ function periksaJpeg(b: Uint8Array): HasilPeriksaGambar {
     return { ok: false, alasan: "Isi berkas bukan JPEG." };
   }
   let i = 2;
+  let ukuran: { lebar: number; tinggi: number } | null = null;
   while (i + 4 <= b.length) {
     if (b[i] !== 0xff) return { ok: false, alasan: "Struktur JPEG rusak." };
     const penanda = b[i + 1];
@@ -38,16 +39,18 @@ function periksaJpeg(b: Uint8Array): HasilPeriksaGambar {
     }
     const panjang = u16be(b, i + 2);
     if (panjang < 2 || i + 2 + panjang > b.length) return { ok: false, alasan: "Struktur JPEG rusak." };
-    if (penanda === 0xe1) return { ok: false, alasan: "Foto masih membawa metadata (EXIF/XMP). Unggah ulang lewat formulir." };
+    if (penanda === 0xe1 || penanda === 0xed) {
+      return { ok: false, alasan: "Foto masih membawa metadata (EXIF/XMP). Unggah ulang lewat formulir." };
+    }
     const sof = [0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf];
-    if (sof.includes(penanda)) {
-      const tinggi = u16be(b, i + 5);
-      const lebar = u16be(b, i + 7);
-      return cekSisi(lebar, tinggi);
+    if (sof.includes(penanda) && !ukuran) {
+      if (panjang < 7) return { ok: false, alasan: "Struktur JPEG rusak." };
+      ukuran = { tinggi: u16be(b, i + 5), lebar: u16be(b, i + 7) };
     }
     i += 2 + panjang;
   }
-  return { ok: false, alasan: "Ukuran gambar JPEG tidak terbaca." };
+  if (!ukuran) return { ok: false, alasan: "Ukuran gambar JPEG tidak terbaca." };
+  return cekSisi(ukuran.lebar, ukuran.tinggi);
 }
 
 function periksaWebp(b: Uint8Array): HasilPeriksaGambar {

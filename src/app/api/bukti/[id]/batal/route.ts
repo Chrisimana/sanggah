@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { jawabGalat, ORIGIN_DITOLAK, originSah, TANPA_SESI } from "@/lib/server/api";
+import { adalahUuid } from "@/lib/pola-id";
 import { ambilSesiId } from "@/lib/server/sesi";
 import { batalkanUnggah } from "@/lib/server/unggah";
 
@@ -9,7 +10,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/bukti/[id]/bata
   const { id } = await ctx.params;
   try {
     const sesiId = await ambilSesiId();
-    if (!sesiId || !/^[0-9a-f-]{36}$/i.test(id)) return TANPA_SESI();
+    if (!sesiId || !adalahUuid(id)) return TANPA_SESI();
     await batalkanUnggah(sesiId, id);
     return NextResponse.json({ ok: true });
   } catch (e) {

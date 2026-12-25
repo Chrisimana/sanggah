@@ -335,7 +335,7 @@ export function KeteranganAi({ p, contohAsli = false }: { p: Pemeriksaan; contoh
   return (
     <div className="border-l-4 border-penanda bg-penanda-muda px-3 py-2 text-kecil">
       <p>
-        <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari
+        <strong>Hasil pemeriksaan AI</strong>, bukan simulasi contoh. Dibuat layanan AI Google{model ? ` (${model})` : ""} dari{" "}
         {contohAsli ? "foto dan data kasus contoh ini, ditampilkan apa adanya" : "data kasus Anda"}. AI bisa keliru; periksa sendiri foto yang dirujuk sebelum memutuskan.
       </p>
       {p.modelFotoCadangan && (
@@ -477,7 +477,12 @@ export function HasilFotoAi({ p, bukti, kategori }: { p: Pemeriksaan; bukti: Buk
                 <div>
                   <p className="font-bold">
                     {LABEL_JENIS_BANDING[c.jenis]}: {c.hal}
-                    {c.diklaim && <span className="ml-1 font-normal text-kecil text-tinta-lembut">(disebut di klaim Anda)</span>}
+                    {c.diklaim && (
+                      <>
+                        {" "}
+                        <span className="font-normal text-kecil text-tinta-lembut">(disebut di klaim Anda)</span>
+                      </>
+                    )}
                   </p>
                   <p className="text-kecil text-tinta-lembut">{c.keterangan}</p>
                 </div>

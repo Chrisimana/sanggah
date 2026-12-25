@@ -67,8 +67,9 @@ export function PenyuntingArgumen({
               />
               <span>
                 Pakai argumen {a.id}
+                {uji?.statusUji && " "}
                 {uji?.statusUji && (
-                  <span className="ml-2 font-normal text-kecil text-tinta-lembut">
+                  <span className="ml-1 font-normal text-kecil text-tinta-lembut">
                     Penguji: {LABEL_STATUS_UJI[uji.statusUji]}
                   </span>
                 )}

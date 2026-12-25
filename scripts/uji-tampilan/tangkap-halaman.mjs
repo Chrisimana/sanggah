@@ -1,12 +1,13 @@
 // Tangkapan layar halaman utama di 375, 768, 1024, dan 1440 px, HANYA MEMBACA (GET saja): beranda, daftar kasus, dan
 // Ruang sidang ketiga kasus contoh asli. Juga memeriksa gulir samping, galat JavaScript, foto beranda (ukuran dicadangkan,
-// pergeseran tata letak/CLS), serta label dan tanggal "Hasil AI asli" di beranda.
+// pergeseran tata letak/CLS), label dan tanggal "Hasil AI asli" di beranda, dan pelanggaran CSP di konsol.
 //
 //   node scripts/uji-tampilan/tangkap-halaman.mjs --base http://localhost:3000 --folder uji-ai/<folder>
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import puppeteer from "puppeteer-core";
+import { pantauCsp } from "./pantau-csp.mjs";
 
 const PROYEK = fileURLToPath(new URL("../..", import.meta.url));
 const { values: opsi } = parseArgs({
@@ -34,6 +35,8 @@ const cek = (n, ok, info = "") => {
   console.log(`${ok ? "LULUS" : "GAGAL"}  ${n}${info ? `  (${info})` : ""}`);
 };
 const browser = await puppeteer.launch({ executablePath: opsi.edge, headless: true, args: ["--no-first-run"] });
+const galatCsp = [];
+pantauCsp(browser, galatCsp);
 try {
   for (const w of LEBAR) {
     const ktk = await browser.createBrowserContext();
@@ -77,6 +80,7 @@ try {
     cek(`${w}: tanpa galat JavaScript, hanya GET`, galat.length === 0 && tulis.length === 0, [...galat, ...tulis].slice(0, 3).join(" | "));
     await ktk.close();
   }
+  cek("tanpa pelanggaran Content-Security-Policy", galatCsp.length === 0, galatCsp.slice(0, 3).join(" | "));
 } finally {
   await browser.close();
   const gagal = hasil.filter((h) => !h.ok).length;

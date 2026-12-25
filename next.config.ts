@@ -1,13 +1,15 @@
 import type { NextConfig } from "next";
+import { susunCsp } from "./src/lib/csp";
 
 /**
- * Header keamanan dasar untuk semua halaman dan API.
- * CSP sengaja tidak membatasi script, img, dan connect: foto tampil lewat URL bertanda tangan dari Neon Object Storage,
- * pratinjau unggah memakai blob:, dan unggah memakai PUT langsung ke bucket. Yang dibatasi hanya hal yang tidak dipakai
- * aplikasi (bingkai dari situs lain, plugin, base dan form ke domain lain).
+ * Header keamanan untuk semua halaman dan API. CSP disusun di src/lib/csp.ts: script, gambar, dan koneksi dibatasi ke
+ * situs ini dan origin bucket foto (URL baca bertanda tangan dan unggah PUT langsung ke bucket).
  */
 const HEADER_KEAMANAN = [
-  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+  {
+    key: "Content-Security-Policy",
+    value: susunCsp({ dev: process.env.NODE_ENV === "development", storageEndpoint: process.env.STORAGE_ENDPOINT }),
+  },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   // Hanya origin yang dikirim ke situs lain (termasuk bucket foto), bukan alamat kasus.

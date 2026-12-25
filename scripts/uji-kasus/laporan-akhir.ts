@@ -11,6 +11,8 @@ import { ringkas } from "./laporan";
 export interface InfoLaporanAkhir {
   judul: string;
   tiruan: boolean;
+  /** Hanya untuk jawaban tiruan: true bila lewat browser dan server dev (--browser-tiruan), false untuk --tiruan. */
+  lewatBrowser?: boolean;
   sha256Kasus: string;
   sha256Beku: string | null;
   model: { foto: string; cadangan: string | null; agen: string };
@@ -37,9 +39,11 @@ export function laporanVersiAkhir(p: Progres, kasus: KasusSiap[], info: InfoLapo
   const out: string[] = [
     `# ${info.judul}`,
     "",
-    info.tiruan
+    info.tiruan && info.lewatBrowser
       ? "**Jawaban tiruan lewat browser.** Server dijalankan dengan SANGGAH_AI_TIRUAN=1; tidak ada panggilan Google. Angka di bawah hanya menguji skrip."
-      : "Hasil pemeriksaan AI asli lewat alur pengguna di browser (formulir, unggah dengan alat penutup, Periksa bukti, Pembela, Penguji).",
+      : info.tiruan
+        ? "**Jawaban tiruan tanpa browser.** Jawaban dibuat skrip (tanpa Google, browser, atau database) dan sengaja memuat hasil salah, gagal teknis, tuduhan, dan rujukan bukti tidak sah untuk menguji penilai. Angka di bawah hanya menguji skrip."
+        : "Hasil pemeriksaan AI asli lewat alur pengguna di browser (formulir, unggah dengan alat penutup, Periksa bukti, Pembela, Penguji).",
     "",
     `- Mulai ${info.mulai}, selesai ${info.selesai}.`,
     `- sha256 kasus-uji.json: \`${info.sha256Kasus}\``,
