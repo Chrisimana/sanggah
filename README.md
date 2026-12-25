@@ -11,9 +11,7 @@
 
 <p align="center"><a href="https://sanggah.vercel.app">https://sanggah.vercel.app</a></p>
 
-<!-- Tangkapan layar beranda. Hapus tanda komentar setelah berkasnya ada di docs/tangkapan/.
-<p align="center"><img src="docs/tangkapan/beranda.png" alt="Beranda Sanggah dengan cuplikan kasus contoh" width="800"></p>
--->
+<p align="center"><img src="docs/tangkapan/beranda.png" alt="Beranda Sanggah: judul Uji bukti banding retur sebelum Anda mengajukannya, tombol Buka kasus contoh dan Buat kasus baru, serta cuplikan kasus contoh asli dengan foto packing B1 sebelum dikirim, foto retur B3 tanpa tutup botol, argumen Pembela P1, bantahan Penguji berstatus Lemah, dan kekuatan kasus Perlu bukti" width="800"></p>
 
 ### Apa itu Sanggah
 
@@ -29,12 +27,12 @@ Sanggah bukan chatbot. Sanggah tidak menuduh pembeli menipu dan tidak mengajukan
 
 Karya untuk Tech League 2026, kategori Software Development, GDG on Campus IPB.
 
+Nama Tim: Demi Porto
 | Nama | Peran |
 |---|---|
-| [NAMA TIM] | Nama tim |
-| [NAMA KETUA] | Ketua, [PERAN] |
-| [NAMA ANGGOTA] | [PERAN] |
-| [NAMA ANGGOTA] | [PERAN] |
+| Christian Imanuel Admojo | Ketua, [PERAN] |
+| Ahmad Rafi Rafif | [PERAN] |
+
 
 # Key Features
 
@@ -253,7 +251,7 @@ CRON_SECRET=ganti-dengan-teks-acak-minimal-32-karakter
 ### 1. Clone dan instal
 
 ```bash
-git clone [URL REPOSITORI]
+git clone https://github.com/Chrisimana/sanggah.git
 cd sanggah
 npm ci
 ```
@@ -352,11 +350,9 @@ Uji tambahan (memakai database dan bucket dari `.env.local`, tanpa Google):
 
 Kasus contoh tidak memakai kuota AI. Keputusan Anda hanya terlihat di sesi Anda.
 
-<!-- Tangkapan layar Ruang sidang, bantahan Penguji, dan berkas banding. Hapus tanda komentar setelah berkasnya ada di docs/tangkapan/.
-<p align="center"><img src="docs/tangkapan/ruang-sidang.png" alt="Ruang sidang dengan panel bukti, pemeriksaan, dan keputusan" width="800"></p>
-<p align="center"><img src="docs/tangkapan/bantahan-penguji.png" alt="Argumen Pembela dan bantahan Penguji" width="800"></p>
-<p align="center"><img src="docs/tangkapan/berkas-banding.png" alt="Berkas banding siap cetak" width="800"></p>
--->
+<p align="center"><img src="docs/tangkapan/ruang-sidang.png" alt="Ruang sidang kasus contoh Tutup dan sedotan botol tidak kembali: panel Bukti berisi foto B1 sampai B4 dan data pesanan, panel Pemeriksaan berisi tujuh langkah rencana agen, arah temuan Mendukung banding, dan hasil baca setiap foto, serta panel Keputusan berisi kekuatan kasus Perlu bukti, saran Lengkapi bukti dulu, alasan, bukti yang kurang, dan tombol Setujui, Ubah penilaian, dan Tolak" width="800"></p>
+<p align="center"><img src="docs/tangkapan/bantahan-penguji.png" alt="Bagian Argumen dan bantahan: argumen Pembela P1 dan P2 dengan rujukan bukti B1, B2, B3, masing-masing dibantah Penguji dengan status Lemah, celah, penilaian, keterangan bahwa status diturunkan sistem karena syarat foto kemasan saat diterima belum terpenuhi, dan risiko menurut Penguji" width="560"></p>
+<p align="center"><img src="docs/tangkapan/berkas-banding.png" alt="Berkas banding retur kasus contoh setelah disetujui: data pesanan, ringkasan masalah, teks banding yang disusun kode, argumen P1 dan P2 yang dipilih, daftar foto bukti B1 sampai B4, dan tabel syarat bukti Shopee dengan status Terpenuhi, Kurang, dan Tidak jelas" width="560"></p>
 
 ### Jalur lengkap (memakai kuota AI)
 
@@ -450,7 +446,7 @@ Syarat bukti banding hanya diambil dari artikel Shopee Seller Education: https:/
 
 ### Alat AI saat pembuatan
 
-- **Claude** dipakai untuk berdiskusi dan menyusun permintaan kerja per tahap.
-- **Claude Code** dipakai untuk menulis dan mengubah sebagian besar kode, tes, skrip uji, dan dokumentasi ini, sesuai permintaan tim.
+- **Claude** dipakai untuk berdiskusi dan menyusun kerja per tahap.
+- **Claude Code** dipakai untuk menulis dan mengubah sebagian besar kode, tes, skrip uji.
 - Tim menentukan masalah, aturan, desain, dan batasan, meninjau hasilnya, menjalankan dan menyetujui uji dengan kuota Google, lalu melakukan commit sendiri.
 - Gemini dipakai sebagai bagian dari aplikasi (agen pemeriksaan), bukan sebagai alat pembuatan kode.
